@@ -613,3 +613,92 @@ test("profile-media: verified students read it, only the owner uploads", async (
   const forged = await asUser(db, other, (c) => fails(c, "insert into storage.objects(bucket_id,name,owner) values ('profile-media',$1,$2)", [`${owner}/evil.png`, other]));
   assert.ok(forged, "uploading into another student's folder must be refused");
 });
+
+// ---------- Messaging (migration 0017) ----------
+const rpc = (db, uid, sql, params = []) => asUser(db, uid, async (c) => (await c.query(sql, params)).rows[0], { commit: true });
+
+test("two students at the same college can start one direct conversation, and it is reused", async () => {
+  const a = await createUser(db, { name: "Dm A", college: "Campus DM", verified: true });
+  const b = await createUser(db, { name: "Dm B", college: "Campus DM", verified: true });
+  const first = await rpc(db, a, "select public.start_direct_conversation($1) as id", [b]);
+  const again = await rpc(db, b, "select public.start_direct_conversation($1) as id", [a]);
+  assert.equal(first.id, again.id);
+});
+
+test("students at different colleges who are not friends cannot message each other", async () => {
+  const a = await createUser(db, { name: "Far A", college: "Campus FA1", verified: true });
+  const b = await createUser(db, { name: "Far B", college: "Campus FA2", verified: true });
+  const err = await asUser(db, a, (c) => fails(c, "select public.start_direct_conversation($1)", [b]));
+  assert.match(err ?? "", /college or your friends/);
+  await db.query("insert into public.friendships(requester_id,addressee_id,status,responded_at) values ($1,$2,'accepted',now())", [a, b]);
+  const ok = await asUser(db, a, (c) => fails(c, "select public.start_direct_conversation($1)", [b]));
+  assert.equal(ok, null);
+});
+
+test("blocked and unverified students cannot start a conversation", async () => {
+  const a = await createUser(db, { name: "Bl A", college: "Campus BL9", verified: true });
+  const b = await createUser(db, { name: "Bl B", college: "Campus BL9", verified: true });
+  await db.query("insert into public.user_blocks(blocker_id,blocked_id) values ($1,$2)", [a, b]);
+  assert.match(await asUser(db, b, (c) => fails(c, "select public.start_direct_conversation($1)", [a])) ?? "", /cannot message/);
+  assert.match(await asUser(db, unverified, (c) => fails(c, "select public.start_direct_conversation($1)", [a])) ?? "", /verified students/);
+});
+
+test("only members can read or send messages, and senders cannot be forged", async () => {
+  const a = await createUser(db, { name: "Msg A", college: "Campus MS", verified: true });
+  const b = await createUser(db, { name: "Msg B", college: "Campus MS", verified: true });
+  const outsider = await createUser(db, { name: "Msg Outsider", college: "Campus MS", verified: true });
+  const { id: conv } = await rpc(db, a, "select public.start_direct_conversation($1) as id", [b]);
+  await asUser(db, a, (c) => c.query("insert into public.messages(conversation_id,sender_id,body) values ($1,$2,'hello b')", [conv, a]), { commit: true });
+  assert.equal(await asUser(db, b, async (c) => (await c.query("select body from public.messages where conversation_id=$1", [conv])).rows.length), 1);
+  assert.equal(await asUser(db, outsider, async (c) => (await c.query("select body from public.messages")).rows.length), 0);
+  assert.ok(await asUser(db, outsider, (c) => fails(c, "insert into public.messages(conversation_id,sender_id,body) values ($1,$2,'intrude')", [conv, outsider])));
+  assert.ok(await asUser(db, a, (c) => fails(c, "insert into public.messages(conversation_id,sender_id,body) values ($1,$2,'forged')", [conv, b])));
+  assert.equal(await asUser(db, outsider, async (c) => (await c.query("select id from public.conversations")).rows.length), 0);
+});
+
+test("unread counts, read receipts and a single message notification", async () => {
+  const a = await createUser(db, { name: "Rd A", college: "Campus RD", verified: true });
+  const b = await createUser(db, { name: "Rd B", college: "Campus RD", verified: true });
+  const { id: conv } = await rpc(db, a, "select public.start_direct_conversation($1) as id", [b]);
+  for (const text of ["one", "two", "three"]) {
+    await asUser(db, a, (c) => c.query("insert into public.messages(conversation_id,sender_id,body) values ($1,$2,$3)", [conv, a, text]), { commit: true });
+  }
+  const unread = await asUser(db, b, async (c) => (await c.query("select public.unread_message_count() as n")).rows[0].n);
+  assert.equal(unread, 3);
+  const notes = await db.query("select count(*)::int as n from public.notifications where recipient_id=$1 and kind='message'", [b]);
+  assert.equal(notes.rows[0].n, 1, "only one unread message notification per conversation");
+  await asUser(db, b, (c) => c.query("select public.mark_conversation_read($1)", [conv]), { commit: true });
+  assert.equal(await asUser(db, b, async (c) => (await c.query("select public.unread_message_count() as n")).rows[0].n), 0);
+});
+
+test("a blocked student cannot keep sending in a direct conversation", async () => {
+  const a = await createUser(db, { name: "Kb A", college: "Campus KB", verified: true });
+  const b = await createUser(db, { name: "Kb B", college: "Campus KB", verified: true });
+  const { id: conv } = await rpc(db, a, "select public.start_direct_conversation($1) as id", [b]);
+  await db.query("insert into public.user_blocks(blocker_id,blocked_id) values ($1,$2)", [a, b]);
+  assert.ok(await asUser(db, b, (c) => fails(c, "insert into public.messages(conversation_id,sender_id,body) values ($1,$2,'still here')", [conv, b])));
+});
+
+test("group conversations: friends only, members only", async () => {
+  const owner = await createUser(db, { name: "Grp Owner", college: "Campus GR", verified: true });
+  const friend = await createUser(db, { name: "Grp Friend", college: "Campus GR", verified: true });
+  const stranger = await createUser(db, { name: "Grp Stranger", college: "Campus GR", verified: true });
+  await db.query("insert into public.friendships(requester_id,addressee_id,status,responded_at) values ($1,$2,'accepted',now())", [owner, friend]);
+  assert.match(await asUser(db, owner, (c) => fails(c, "select public.create_group_conversation('Study group', $1::uuid[])", [[stranger]])) ?? "", /only add your friends/);
+  const { id: conv } = await rpc(db, owner, "select public.create_group_conversation('Study group', $1::uuid[]) as id", [[friend]]);
+  await asUser(db, friend, (c) => c.query("insert into public.messages(conversation_id,sender_id,body) values ($1,$2,'hi all')", [conv, friend]), { commit: true });
+  assert.equal(await asUser(db, owner, async (c) => (await c.query("select id from public.messages where conversation_id=$1", [conv])).rows.length), 1);
+  assert.equal(await asUser(db, stranger, async (c) => (await c.query("select id from public.messages")).rows.length), 0);
+  assert.equal(await asUser(db, owner, async (c) => (await c.query("select user_id from public.conversation_members where conversation_id=$1", [conv])).rows.length), 2);
+});
+
+test("chat attachments are readable only by conversation members", async () => {
+  const a = await createUser(db, { name: "Att A", college: "Campus AT", verified: true });
+  const b = await createUser(db, { name: "Att B", college: "Campus AT", verified: true });
+  const outsider = await createUser(db, { name: "Att Out", college: "Campus AT", verified: true });
+  const { id: conv } = await rpc(db, a, "select public.start_direct_conversation($1) as id", [b]);
+  await db.query("insert into storage.objects(bucket_id,name,owner) values ('chat-media',$1,$2)", [`${conv}/photo.png`, a]);
+  const count = (uid) => asUser(db, uid, async (c) => (await c.query("select name from storage.objects where bucket_id='chat-media'")).rows.length);
+  assert.equal(await count(b), 1);
+  assert.equal(await count(outsider), 0);
+});

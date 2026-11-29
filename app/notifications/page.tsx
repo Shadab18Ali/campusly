@@ -8,7 +8,11 @@ import { ArrowLeft, Bell } from "lucide-react";
 
 type Note = {
   id: string;
-  kind: "friend_request" | "friend_accepted" | "post_like" | "post_comment" | "comment_reply";
+  kind: "friend_request" | "friend_accepted" | "post_like" | "post_comment" | "comment_reply" | "message" | "community_announcement" | "event_reminder";
+  post_id: string | null;
+  conversation_id: string | null;
+  community_id: string | null;
+  event_id: string | null;
   read_at: string | null;
   created_at: string;
   profiles?: { full_name: string } | null;
@@ -22,6 +26,19 @@ const text = (n: Note) => {
     case "post_like": return `${who} liked your post.`;
     case "post_comment": return `${who} commented on your post.`;
     case "comment_reply": return `${who} replied to your comment.`;
+    case "message": return `${who} sent you a message.`;
+    case "community_announcement": return `${who} posted an announcement in your community.`;
+    case "event_reminder": return "An event you are going to starts soon.";
+  }
+};
+
+const href = (n: Note) => {
+  switch (n.kind) {
+    case "friend_request": case "friend_accepted": return "/friends";
+    case "message": return n.conversation_id ? `/messages/${n.conversation_id}` : "/messages";
+    case "community_announcement": return n.community_id ? `/communities/${n.community_id}` : "/communities";
+    case "event_reminder": return n.event_id ? `/events/${n.event_id}` : "/events";
+    default: return n.post_id ? `/post/${n.post_id}` : "/dashboard";
   }
 };
 
@@ -39,7 +56,7 @@ export default function NotificationsPage() {
       const { data: { user }, error: authError } = await sb.auth.getUser();
       if (authError || !user) { router.replace("/login?next=/notifications"); return; }
       const { data, error } = await sb.from("notifications")
-        .select("id,kind,read_at,created_at,profiles!notifications_actor_id_fkey(full_name)")
+        .select("id,kind,post_id,conversation_id,community_id,event_id,read_at,created_at,profiles!notifications_actor_id_fkey(full_name)")
         .order("created_at", { ascending: false }).limit(50);
       if (error) throw error;
       setNotes((data || []) as unknown as Note[]);
@@ -62,12 +79,14 @@ export default function NotificationsPage() {
         {loading ? <p className="mt-8 text-sm text-slate-500">Loading…</p> : (
           <ul className="mt-6 space-y-3">
             {notes.map((n) => (
-              <li key={n.id} className={"card flex items-start justify-between gap-4 p-4 " + (n.read_at ? "" : "border-violet-300")}>
-                <div>
-                  <p className="text-sm">{text(n)}</p>
-                  <p className="mt-1 text-xs text-slate-400">{when(n.created_at)}</p>
-                </div>
-                {!n.read_at && <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-violet-600" aria-label="Unread" />}
+              <li key={n.id}>
+                <Link href={href(n)} className={"card flex items-start justify-between gap-4 p-4 " + (n.read_at ? "" : "border-violet-300")}>
+                  <div>
+                    <p className="text-sm">{text(n)}</p>
+                    <p className="mt-1 text-xs text-slate-400">{when(n.created_at)}</p>
+                  </div>
+                  {!n.read_at && <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-violet-600" aria-label="Unread" />}
+                </Link>
               </li>
             ))}
             {notes.length === 0 && <li className="card p-6 text-center text-sm text-slate-500">No notifications yet. Likes, comments and friend requests will appear here.</li>}

@@ -96,6 +96,7 @@ export default function Dashboard() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [notice, setNotice] = useState("");
   const [unread, setUnread] = useState(0);
+  const [unreadMessages, setUnreadMessages] = useState(0);
   const [savedOnly, setSavedOnly] = useState(false);
   const [text, setText] = useState("");
   const [photo, setPhoto] = useState<File | null>(null);
@@ -127,6 +128,8 @@ export default function Dashboard() {
         sb.from("stories").select(STORY_SELECT).gt("expires_at", new Date().toISOString()).order("created_at", { ascending: false }).limit(30),
       ]);
       setUnread(count || 0);
+      const { data: messageCount } = await sb.rpc("unread_message_count");
+      setUnreadMessages(Number(messageCount) || 0);
       const saved = new Set((savedRes.data || []).map((x) => x.post_id as string));
       setSavedIds(saved);
       const storyRows = (storyRes.data || []) as unknown as Story[];
@@ -265,7 +268,7 @@ export default function Dashboard() {
         <div className="rail-label">YOUR SPACE</div>
         {NAV.map(({ label, href, icon: Icon }, i) => (
           <Link key={label} href={href} onClick={() => setSavedOnly(label === "Saved")} className={"rail-link " + (i === 0 && !savedOnly ? "active" : "")}>
-            <Icon size={19} />{label}{label === "Notifications" && unread > 0 && <span className="nav-badge">{unread}</span>}
+            <Icon size={19} />{label}{label === "Notifications" && unread > 0 && <span className="nav-badge">{unread}</span>}{label === "Messages" && unreadMessages > 0 && <span className="nav-badge">{unreadMessages}</span>}
           </Link>
         ))}
         <Link href="/verify" className="rail-link"><ShieldCheck size={19} />Verification</Link>
