@@ -87,6 +87,7 @@ export default function Dashboard() {
   const [userId, setUserId] = useState("");
   const [name, setName] = useState("Student");
   const [verified, setVerified] = useState(false);
+  const [suspended, setSuspended] = useState(false);
   const [posts, setPosts] = useState<Post[]>([]);
   const [stories, setStories] = useState<Story[]>([]);
   const [media, setMedia] = useState<Record<string, string>>({});
@@ -122,6 +123,8 @@ export default function Dashboard() {
       setName(profile?.full_name || "Student");
       setVerified(Boolean(profile?.is_verified));
       if (!profile?.is_verified) { setLoading(false); return; }
+      const { data: isSuspended } = await sb.rpc("am_i_suspended");
+      if (isSuspended) { setSuspended(true); setLoading(false); return; }
 
       const [{ count }, savedRes, storyRes] = await Promise.all([
         sb.from("notifications").select("id", { count: "exact", head: true }).is("read_at", null),
@@ -290,7 +293,12 @@ export default function Dashboard() {
         </div>
         {notice && <p role="status" className="notice-bar">{notice} <button type="button" onClick={() => setNotice("")} aria-label="Dismiss">×</button></p>}
 
-        {!verified ? (
+        {suspended ? (
+          <section className="verify-gate">
+            <ShieldCheck size={28} /><h2>Your account is suspended.</h2>
+            <p>An administrator has paused your access to Campusly. If you think this is a mistake, contact your campus administrator.</p>
+          </section>
+        ) : !verified ? (
           <section className="verify-gate">
             <ShieldCheck size={28} /><h2>One quick step before you join in.</h2>
             <p>Verify your student status to see campus posts, stories and conversations. Your document stays private.</p>

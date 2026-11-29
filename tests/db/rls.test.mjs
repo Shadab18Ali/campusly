@@ -887,3 +887,66 @@ test("reports: students can file one per item, see only their own, and cannot ed
   assert.ok(await asUser(db, buyer, (c) => fails(c, "update public.reports set status='dismissed'")));
   assert.ok(await asUser(db, unverified, (c) => fails(c, "insert into public.reports(reporter_id,target_type,target_id,reason) values ($1,'listing',$2,'x y z')", [unverified, id])));
 });
+
+// ---------- Administration and moderation (migration 0021) ----------
+test("moderation functions cannot be called by students or anonymous visitors", async () => {
+  const u = await createUser(db, { name: "Mod Student", college: "Campus MD", verified: true });
+  const call = "select public.admin_moderate($1, 'x@example.edu', 'suspend_user', $1, 'reason')";
+  assert.match(await asUser(db, u, (c) => fails(c, call, [u])) ?? "", /permission denied/);
+  assert.match(await asAnon(db, (c) => fails(c, call, [u])) ?? "", /permission denied/);
+  assert.match(await asUser(db, u, (c) => fails(c, "select * from public.admin_audit_log")) ?? "", /permission denied/);
+});
+
+test("suspending a user needs a reason, works, is audited, and can be reversed", async () => {
+  const target = await createUser(db, { name: "Susp Target", college: "Campus MS1", verified: true });
+  await assert.rejects(db.query("select public.admin_moderate($1,'a@x.edu','suspend_user',$2,' ')", [admin, target]), /reason is required/);
+  await db.query("select public.admin_moderate($1,'a@x.edu','suspend_user',$2,'Harassment')", [admin, target]);
+  const state = await db.query("select suspended_at, suspended_reason from public.profiles where id=$1", [target]);
+  assert.ok(state.rows[0].suspended_at); assert.equal(state.rows[0].suspended_reason, "Harassment");
+  const audit = await db.query("select action, note, admin_email from public.admin_audit_log where target_id=$1", [target]);
+  assert.equal(audit.rows[0].action, "suspend_user"); assert.equal(audit.rows[0].note, "Harassment");
+  await db.query("select public.admin_moderate($1,'a@x.edu','unsuspend_user',$2,null)", [admin, target]);
+  assert.equal((await db.query("select suspended_at from public.profiles where id=$1", [target])).rows[0].suspended_at, null);
+});
+
+test("administrators cannot suspend themselves or other administrators", async () => {
+  const other = await createUser(db, { name: "Other Admin", admin: true });
+  await assert.rejects(db.query("select public.admin_moderate($1,'a@x.edu','suspend_user',$1,'x y')", [admin]), /own account/);
+  await assert.rejects(db.query("select public.admin_moderate($1,'a@x.edu','suspend_user',$2,'x y')", [admin, other]), /Administrator accounts/);
+});
+
+test("removing content and resolving reports are applied and audited", async () => {
+  const author = await createUser(db, { name: "Rm Author", college: "Campus RM", verified: true });
+  const reporter = await createUser(db, { name: "Rm Reporter", college: "Campus RM", verified: true });
+  const { rows: [{ id: postId }] } = await db.query("insert into public.posts(user_id,content) values ($1,'bad post') returning id", [author]);
+  const { rows: [{ id: reportId }] } = await db.query("insert into public.reports(reporter_id,target_type,target_id,reason) values ($1,'post',$2,'Abusive') returning id", [reporter, postId]);
+  await db.query("select public.admin_moderate($1,'a@x.edu','remove_post',$2,'Abusive content')", [admin, postId]);
+  assert.equal((await db.query("select id from public.posts where id=$1", [postId])).rows.length, 0);
+  await db.query("select public.admin_moderate($1,'a@x.edu','resolve_report',$2,'Post removed')", [admin, reportId]);
+  const report = await db.query("select status, resolved_by from public.reports where id=$1", [reportId]);
+  assert.equal(report.rows[0].status, "actioned"); assert.equal(report.rows[0].resolved_by, admin);
+  await assert.rejects(db.query("select public.admin_moderate($1,'a@x.edu','remove_post',$2,null)", [admin, postId]), /Nothing was changed/);
+  await assert.rejects(db.query("select public.admin_moderate($1,'a@x.edu','do_anything',$2,null)", [admin, postId]), /Unknown action/);
+});
+
+test("listings can be removed and restored by administrators", async () => {
+  const seller = await createUser(db, { name: "Lst Seller", college: "Campus LS", verified: true });
+  const { rows: [{ college_id }] } = await db.query("select college_id from public.profiles where id=$1", [seller]);
+  const { rows: [{ id }] } = await db.query("insert into public.listings(seller_id,college_id,title,price,category,condition) values ($1,$2,'Item name',5,'other','good') returning id", [seller, college_id]);
+  await db.query("select public.admin_moderate($1,'a@x.edu','remove_listing',$2,'Scam')", [admin, id]);
+  assert.equal((await db.query("select status from public.listings where id=$1", [id])).rows[0].status, "removed");
+  await db.query("select public.admin_moderate($1,'a@x.edu','restore_listing',$2,null)", [admin, id]);
+  assert.equal((await db.query("select status from public.listings where id=$1", [id])).rows[0].status, "active");
+});
+
+test("colleges: create, rename, and refuse deleting a college that has students", async () => {
+  const { rows: [{ id }] } = await db.query("select public.admin_save_college($1,'a@x.edu',null,'  New Test College ','Pune','MH') as id", [admin]);
+  await db.query("select public.admin_save_college($1,'a@x.edu',$2,'Renamed College','Pune','MH')", [admin, id]);
+  assert.equal((await db.query("select name from public.colleges where id=$1", [id])).rows[0].name, "Renamed College");
+  const u = await createUser(db, { name: "College Member", college: "Renamed College", verified: true });
+  await assert.rejects(db.query("select public.admin_delete_college($1,'a@x.edu',$2)", [admin, id]), /still has students/);
+  await db.query("update public.profiles set college_id = null where id=$1", [u]);
+  await db.query("select public.admin_delete_college($1,'a@x.edu',$2)", [admin, id]);
+  const log = await db.query("select action from public.admin_audit_log where target_id=$1 order by created_at", [id]);
+  assert.deepEqual(log.rows.map((r) => r.action), ["create_college", "update_college", "delete_college"]);
+});
