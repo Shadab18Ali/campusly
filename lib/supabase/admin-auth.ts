@@ -1,6 +1,7 @@
 import "server-only";
 import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export async function getAdminSession() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -11,11 +12,7 @@ export async function getAdminSession() {
   const supabase = createServerClient(url, anonKey, {
     cookies: {
       getAll() { return cookieStore.getAll(); },
-      setAll(values: Array<{
-        name: string;
-        value: string;
-        options?: Parameters<typeof cookieStore.set>[2];
-      }>) {
+      setAll(values: Array<{ name: string; value: string; options?: Parameters<typeof cookieStore.set>[2] }>) {
         try {
           values.forEach(({ name, value, options }) => cookieStore.set(name, value, options));
         } catch {
@@ -26,10 +23,19 @@ export async function getAdminSession() {
   });
 
   const { data: { user }, error } = await supabase.auth.getUser();
-  const allowedEmails = (process.env.ADMIN_EMAILS || "")
-    .split(",")
-    .map((email) => email.trim().toLowerCase())
-    .filter(Boolean);
-  const isAdmin = !error && !!user?.email && allowedEmails.includes(user.email.toLowerCase());
-  return { user: error ? null : user, isAdmin };
+  if (error || !user) return { user: null, isAdmin: false };
+
+  // Admin if the email is on the ADMIN_EMAILS allowlist, or the database role was set to 'admin'
+  // by an administrator using the service role. Students cannot change their own role.
+  const allowedEmails = (process.env.ADMIN_EMAILS || "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+  let isAdmin = !!user.email && allowedEmails.includes(user.email.toLowerCase());
+  if (!isAdmin) {
+    try {
+      const { data } = await createAdminClient().from("profiles").select("role").eq("id", user.id).maybeSingle();
+      isAdmin = data?.role === "admin";
+    } catch {
+      // Without the service role key we can only rely on the email allowlist.
+    }
+  }
+  return { user, isAdmin };
 }

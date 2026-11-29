@@ -20,6 +20,7 @@ export default function FriendsPage() {
   const [results, setResults] = useState<Person[]>([]);
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(true);
+  const [verified, setVerified] = useState(true);
 
   useEffect(() => { try { setSb(createClient()); } catch { setLoading(false); } }, []);
 
@@ -28,6 +29,8 @@ export default function FriendsPage() {
     const { data: { user }, error } = await sb.auth.getUser();
     if (error || !user) { router.replace("/login?next=/friends"); return; }
     setMe(user.id);
+    const { data: mine } = await sb.from("profiles").select("is_verified").eq("id", user.id).maybeSingle();
+    setVerified(Boolean(mine?.is_verified));
     const [{ data: f }, { data: b }] = await Promise.all([
       sb.from("friendships").select("id,requester_id,addressee_id,status"),
       sb.from("user_blocks").select("blocked_id").eq("blocker_id", user.id),
@@ -78,6 +81,7 @@ export default function FriendsPage() {
         <h1 className="mt-4 text-3xl font-black">Friends</h1>
         <p className="mt-2 text-sm text-slate-500">Connect with verified students. Blocking hides each other's posts and removes any friendship.</p>
         {message && <p role="status" className="mt-4 rounded-xl bg-violet-50 p-3 text-sm text-violet-800">{message}</p>}
+        {!loading && !verified && <p role="status" className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Only verified students can find and connect with others. <Link href="/verify" className="font-bold underline">Finish verification</Link> to unlock this page.</p>}
         {loading ? <p className="mt-8 text-sm text-slate-500">Loading…</p> : (
           <>
             <section className="card mt-6 p-5">

@@ -15,6 +15,7 @@ export default async function AdminVerificationsPage() {
     <main className="min-h-screen px-4 py-8 md:px-8">
       <div className="mx-auto max-w-6xl">
         <Link href="/dashboard" className="inline-flex items-center gap-2 text-sm font-bold text-slate-600 hover:text-blue-700"><ArrowLeft size={16}/> Back to Campusly</Link>
+        <Link href="/admin" className="ml-4 text-sm font-bold text-blue-700">Admin home</Link>
         <header className="mt-8 flex flex-wrap items-end justify-between gap-4 border-b-2 border-slate-900 pb-5">
           <div>
             <p className="eyebrow"><ShieldCheck size={14} className="mr-1 inline"/> CAMPUSLY / ADMIN</p>
