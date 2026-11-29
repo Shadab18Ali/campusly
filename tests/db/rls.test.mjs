@@ -702,3 +702,188 @@ test("chat attachments are readable only by conversation members", async () => {
   assert.equal(await count(b), 1);
   assert.equal(await count(outsider), 0);
 });
+
+// ---------- Communities (migration 0018) ----------
+async function communityFixture(label) {
+  const college = `Campus C-${label}`;
+  const admin = await createUser(db, { name: `${label} Admin`, college, verified: true });
+  const mate = await createUser(db, { name: `${label} Mate`, college, verified: true });
+  const other = await createUser(db, { name: `${label} Other`, college: `Campus C-${label}-other`, verified: true });
+  const { id } = await rpc(db, admin, "select public.create_community('club', $1, 'A test club') as id", [`${label} club`]);
+  return { admin, mate, other, id };
+}
+
+test("students see and join communities at their own college only", async () => {
+  const { admin, mate, other, id } = await communityFixture("c1");
+  assert.equal(await asUser(db, mate, async (c) => (await c.query("select id from public.communities where id=$1", [id])).rows.length), 1);
+  assert.equal(await asUser(db, other, async (c) => (await c.query("select id from public.communities where id=$1", [id])).rows.length), 0);
+  assert.match(await asUser(db, other, (c) => fails(c, "select public.join_community($1)", [id])) ?? "", /not available/);
+  await rpc(db, mate, "select public.join_community($1) as j", [id]);
+  assert.equal(await asUser(db, admin, async (c) => (await c.query("select user_id from public.community_members where community_id=$1", [id])).rows.length), 2);
+});
+
+test("community posts are visible to members only", async () => {
+  const { admin, mate, id } = await communityFixture("c2");
+  const outsider = await createUser(db, { name: "c2 Outsider", college: "Campus C-c2", verified: true });
+  await asUser(db, admin, (c) => c.query("insert into public.posts(user_id,content,community_id) values ($1,'members only',$2)", [admin, id]), { commit: true });
+  const seen = (uid) => asUser(db, uid, async (c) => (await c.query("select id from public.posts where community_id=$1", [id])).rows.length);
+  assert.equal(await seen(admin), 1);
+  assert.equal(await seen(mate), 0, "a classmate who has not joined must not see community posts");
+  assert.equal(await seen(outsider), 0);
+  await rpc(db, mate, "select public.join_community($1) as j", [id]);
+  assert.equal(await seen(mate), 1);
+});
+
+test("non-members cannot post into a community, and only staff can post announcements", async () => {
+  const { admin, mate, id } = await communityFixture("c3");
+  assert.ok(await asUser(db, mate, (c) => fails(c, "insert into public.posts(user_id,content,community_id) values ($1,'sneaky',$2)", [mate, id])));
+  await rpc(db, mate, "select public.join_community($1) as j", [id]);
+  assert.equal(await asUser(db, mate, (c) => fails(c, "insert into public.posts(user_id,content,community_id) values ($1,'hello',$2)", [mate, id])), null);
+  assert.ok(await asUser(db, mate, (c) => fails(c, "insert into public.posts(user_id,content,community_id,is_announcement) values ($1,'notice',$2,true)", [mate, id])));
+  await asUser(db, admin, (c) => c.query("insert into public.posts(user_id,content,community_id,is_announcement) values ($1,'Meeting at 5',$2,true)", [admin, id]), { commit: true });
+  const note = await db.query("select count(*)::int as n from public.notifications where recipient_id=$1 and kind='community_announcement'", [mate]);
+  assert.equal(note.rows[0].n, 1);
+});
+
+test("moderators can delete members' posts, regular members cannot", async () => {
+  const { admin, mate, id } = await communityFixture("c4");
+  const third = await createUser(db, { name: "c4 Third", college: "Campus C-c4", verified: true });
+  await rpc(db, mate, "select public.join_community($1) as j", [id]);
+  await rpc(db, third, "select public.join_community($1) as j", [id]);
+  const { rows: [{ id: postId }] } = await db.query("insert into public.posts(user_id,content,community_id) values ($1,'to remove',$2) returning id", [third, id]);
+  assert.equal(await asUser(db, mate, async (c) => (await c.query("delete from public.posts where id=$1 returning id", [postId])).rowCount), 0);
+  await rpc(db, admin, "select public.set_member_role($1,$2,'moderator') as r", [id, mate]);
+  assert.equal(await asUser(db, mate, async (c) => (await c.query("delete from public.posts where id=$1 returning id", [postId])).rowCount), 1);
+});
+
+test("only admins change roles; the last admin cannot leave; moderators cannot remove admins", async () => {
+  const { admin, mate, id } = await communityFixture("c5");
+  await rpc(db, mate, "select public.join_community($1) as j", [id]);
+  assert.match(await asUser(db, mate, (c) => fails(c, "select public.set_member_role($1,$2,'admin')", [id, mate])) ?? "", /Only community admins/);
+  assert.match(await asUser(db, admin, (c) => fails(c, "select public.leave_community($1)", [id])) ?? "", /another member an admin/);
+  await rpc(db, admin, "select public.set_member_role($1,$2,'moderator') as r", [id, mate]);
+  assert.match(await asUser(db, mate, (c) => fails(c, "select public.remove_community_member($1,$2)", [id, admin])) ?? "", /cannot remove/);
+  await rpc(db, admin, "select public.set_member_role($1,$2,'admin') as r", [id, mate]);
+  assert.equal(await asUser(db, admin, (c) => fails(c, "select public.leave_community($1)", [id])), null);
+});
+
+test("students cannot write community tables directly", async () => {
+  const { mate, id } = await communityFixture("c6");
+  assert.ok(await asUser(db, mate, (c) => fails(c, "insert into public.community_members(community_id,user_id,role) values ($1,$2,'admin')", [id, mate])));
+  assert.ok(await asUser(db, mate, (c) => fails(c, "insert into public.communities(college_id,kind,name,created_by) select college_id,'club','Rogue',$1 from public.profiles where id=$1", [mate])));
+});
+
+// ---------- Events (migration 0019) ----------
+async function eventFixture(label) {
+  const college = `Campus E-${label}`;
+  const organizer = await createUser(db, { name: `${label} Organizer`, college, verified: true });
+  const mate = await createUser(db, { name: `${label} Mate`, college, verified: true });
+  const other = await createUser(db, { name: `${label} Other`, college: `${college}-other`, verified: true });
+  const { rows: [{ college_id }] } = await db.query("select college_id from public.profiles where id=$1", [organizer]);
+  const { id } = await asUser(db, organizer, async (c) => (await c.query(
+    "insert into public.campus_events(college_id,title,starts_at,venue,organizer_id,description) values ($1,$2,now() + interval '3 hours','Main hall',$3,'Come along') returning id",
+    [college_id, `${label} fest`, organizer])).rows[0], { commit: true });
+  return { organizer, mate, other, id, college_id };
+}
+
+test("students create events for their own college only", async () => {
+  const { organizer, other, college_id } = await eventFixture("e1");
+  const wrongCollege = await asUser(db, other, (c) => fails(c,
+    "insert into public.campus_events(college_id,title,starts_at,organizer_id) values ($1,'Sneaky',now(),$2)", [college_id, other]));
+  assert.ok(wrongCollege, "an event for another college must be refused");
+  const forged = await asUser(db, organizer, (c) => fails(c,
+    "insert into public.campus_events(college_id,title,starts_at,organizer_id) values ($1,'Forged',now(),$2)", [college_id, other]));
+  assert.ok(forged, "an event cannot name someone else as organizer");
+});
+
+test("events are visible at the college only, and only the organizer can edit or delete", async () => {
+  const { organizer, mate, other, id } = await eventFixture("e2");
+  const visible = (uid) => asUser(db, uid, async (c) => (await c.query("select id from public.campus_events where id=$1", [id])).rows.length);
+  assert.equal(await visible(mate), 1);
+  assert.equal(await visible(other), 0);
+  assert.equal(await asUser(db, mate, async (c) => (await c.query("update public.campus_events set title='Hijacked' where id=$1 returning id", [id])).rowCount), 0);
+  assert.equal(await asUser(db, mate, async (c) => (await c.query("delete from public.campus_events where id=$1 returning id", [id])).rowCount), 0);
+  assert.equal(await asUser(db, organizer, async (c) => (await c.query("update public.campus_events set title='Renamed' where id=$1 returning id", [id])).rowCount), 1);
+});
+
+test("RSVPs: students at the college can RSVP and see attendees; others cannot", async () => {
+  const { organizer, mate, other, id } = await eventFixture("e3");
+  await asUser(db, mate, (c) => c.query("insert into public.event_rsvps(event_id,user_id,status) values ($1,$2,'going')", [id, mate]), { commit: true });
+  assert.equal(await asUser(db, organizer, async (c) => (await c.query("select user_id from public.event_rsvps where event_id=$1", [id])).rows.length), 1);
+  assert.ok(await asUser(db, other, (c) => fails(c, "insert into public.event_rsvps(event_id,user_id,status) values ($1,$2,'going')", [id, other])));
+  assert.equal(await asUser(db, other, async (c) => (await c.query("select user_id from public.event_rsvps")).rows.length), 0);
+  assert.ok(await asUser(db, mate, (c) => fails(c, "insert into public.event_rsvps(event_id,user_id,status) values ($1,$2,'going')", [id, organizer])));
+});
+
+test("event reminders go to people who are going, once, and only the server can send them", async () => {
+  const { mate, id } = await eventFixture("e4");
+  await asUser(db, mate, (c) => c.query("insert into public.event_rsvps(event_id,user_id,status) values ($1,$2,'going')", [id, mate]), { commit: true });
+  assert.ok(await asUser(db, mate, (c) => fails(c, "select public.send_event_reminders()")), "students cannot trigger reminders");
+  const first = await db.query("select public.send_event_reminders() as n");
+  assert.ok(first.rows[0].n >= 1);
+  const second = await db.query("select public.send_event_reminders() as n");
+  assert.equal(second.rows[0].n, 0, "a reminder is sent only once");
+  const notes = await db.query("select count(*)::int as n from public.notifications where recipient_id=$1 and kind='event_reminder' and event_id=$2", [mate, id]);
+  assert.equal(notes.rows[0].n, 1);
+});
+
+// ---------- Marketplace and reports (migration 0020) ----------
+async function listingFixture(label, extra = "") {
+  const college = `Campus L-${label}`;
+  const seller = await createUser(db, { name: `${label} Seller`, college, verified: true });
+  const buyer = await createUser(db, { name: `${label} Buyer`, college, verified: true });
+  const other = await createUser(db, { name: `${label} Other`, college: `${college}-other`, verified: true });
+  const { rows: [{ college_id }] } = await db.query("select college_id from public.profiles where id=$1", [seller]);
+  const { id } = await asUser(db, seller, async (c) => (await c.query(
+    "insert into public.listings(seller_id,college_id,title,description,price,category,condition) values ($1,$2,'Used textbook','Good shape',250,'books','good') returning id",
+    [seller, college_id])).rows[0], { commit: true });
+  return { seller, buyer, other, id, college_id };
+}
+
+test("listings are visible at the seller's college only", async () => {
+  const { buyer, other, id } = await listingFixture("l1");
+  const visible = (uid) => asUser(db, uid, async (c) => (await c.query("select id from public.listings where id=$1", [id])).rows.length);
+  assert.equal(await visible(buyer), 1);
+  assert.equal(await visible(other), 0);
+});
+
+test("sellers manage only their own listings, and removed listings disappear", async () => {
+  const { seller, buyer, id } = await listingFixture("l2");
+  assert.equal(await asUser(db, buyer, async (c) => (await c.query("update public.listings set price=1 where id=$1 returning id", [id])).rowCount), 0);
+  assert.equal(await asUser(db, buyer, async (c) => (await c.query("delete from public.listings where id=$1 returning id", [id])).rowCount), 0);
+  assert.equal(await asUser(db, seller, async (c) => (await c.query("update public.listings set status='sold' where id=$1 returning id", [id])).rowCount), 1);
+  assert.ok(await asUser(db, seller, (c) => fails(c, "update public.listings set status='removed' where id=$1", [id])), "sellers cannot mark a listing removed");
+  await db.query("update public.listings set status='removed' where id=$1", [id]);
+  assert.equal(await asUser(db, buyer, async (c) => (await c.query("select id from public.listings where id=$1", [id])).rows.length), 0);
+});
+
+test("listing details are validated by the database", async () => {
+  const { seller, college_id } = await listingFixture("l3");
+  const attempt = (price, category, images) => asUser(db, seller, (c) => fails(c,
+    "insert into public.listings(seller_id,college_id,title,price,category,condition,image_paths) values ($1,$2,'Valid title',$3,$4,'good',$5::text[])",
+    [seller, college_id, price, category, images]));
+  assert.ok(await attempt(-5, "books", []), "negative price refused");
+  assert.ok(await attempt(10, "weapons", []), "unknown category refused");
+  assert.ok(await attempt(10, "books", ["a", "b", "c", "d", "e", "f"]), "more than five photos refused");
+  assert.equal(await attempt(10, "books", ["a"]), null);
+});
+
+test("listing photos are visible to the seller's college, not strangers", async () => {
+  const { seller, buyer, other } = await listingFixture("l4");
+  await db.query("insert into storage.objects(bucket_id,name,owner) values ('marketplace-media',$1,$2)", [`${seller}/chair.png`, seller]);
+  const count = (uid) => asUser(db, uid, async (c) => (await c.query("select name from storage.objects where bucket_id='marketplace-media'")).rows.length);
+  assert.equal(await count(buyer), 1);
+  assert.equal(await count(other), 0);
+  await db.query("update public.profiles set is_private = true where id=$1", [seller]);
+  assert.equal(await count(buyer), 1, "a private account does not hide its listing photos");
+});
+
+test("reports: students can file one per item, see only their own, and cannot edit them", async () => {
+  const { seller, buyer, id } = await listingFixture("l5");
+  assert.equal(await asUser(db, buyer, (c) => fails(c, "insert into public.reports(reporter_id,target_type,target_id,reason) values ($1,'listing',$2,'Looks like a scam')", [buyer, id])), null);
+  await asUser(db, buyer, (c) => c.query("insert into public.reports(reporter_id,target_type,target_id,reason) values ($1,'listing',$2,'Looks like a scam')", [buyer, id]), { commit: true });
+  assert.ok(await asUser(db, buyer, (c) => fails(c, "insert into public.reports(reporter_id,target_type,target_id,reason) values ($1,'listing',$2,'Again')", [buyer, id])), "duplicate report refused");
+  assert.equal(await asUser(db, seller, async (c) => (await c.query("select id from public.reports")).rows.length), 0);
+  assert.ok(await asUser(db, buyer, (c) => fails(c, "update public.reports set status='dismissed'")));
+  assert.ok(await asUser(db, unverified, (c) => fails(c, "insert into public.reports(reporter_id,target_type,target_id,reason) values ($1,'listing',$2,'x y z')", [unverified, id])));
+});

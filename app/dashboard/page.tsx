@@ -55,7 +55,8 @@ const stamp = (date: string) => {
 
 async function fetchPosts(sb: Sb, onlyIds: string[] | null, before: string | null): Promise<Post[]> {
   if (onlyIds && onlyIds.length === 0) return [];
-  let query = sb.from("posts").select(POST_SELECT).order("created_at", { ascending: false }).limit(PAGE);
+  // Community posts live on their community page, not in the campus feed.
+  let query = sb.from("posts").select(POST_SELECT).is("community_id", null).order("created_at", { ascending: false }).limit(PAGE);
   if (onlyIds) query = query.in("id", onlyIds);
   if (before) query = query.lt("created_at", before);
   const { data, error } = await query;
