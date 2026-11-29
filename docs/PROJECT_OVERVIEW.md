@@ -1,6 +1,6 @@
 # Campusly — Product overview and build status
 
-Last updated: 25 November 2026 (audit update; see docs/FEATURE_AUDIT.md)
+Last updated: 29 November 2026. For the verified status of each feature see `docs/FEATURE_AUDIT.md`; for owner actions see `docs/LAUNCH_CHECKLIST.md`.
 
 ## 1. What we are building
 
@@ -94,6 +94,10 @@ Apply migrations in numerical order in the intended Supabase project:
 3. `0003_profile_edit_permissions.sql` — limits editable profile columns and tightens verification submission checks.
 4. `0004_campus_social.sql` — social tables, RLS and campus media storage.
 5. `0005_admin_verification_review.sql` — verification audit table and privileged review function.
+
+Migrations 0006 – 0021 are listed in `docs/MIGRATIONS.md`.
+
+(Original list continues below.)
 6. `0006_profile_visibility_hardening.sql` — profiles are readable only by their owner or, for verified students, by other verified students.
 
 Do not assume these migrations have run in every Supabase environment. Check the target project's migration history before applying them, and test on a non-production project first.
@@ -123,22 +127,16 @@ Never prefix a service-role/secret key with `NEXT_PUBLIC_`. Never commit secrets
 
 Supabase Auth must have the correct Site URL and redirect allowlist for local and deployed callback routes, including email confirmation and password reset.
 
-## 8. Not built yet / future roadmap
+## 8. What exists now and what is left
 
-These are planned, not completed features:
+Built (code complete; see `docs/FEATURE_AUDIT.md` for how each was verified): campus feed with posts, photos, edit and delete, likes, comments and replies; stories with video and reactions; friends and blocking; friends see each other's posts; notifications; profile and cover photos, private accounts and public profiles; explore and search; private messaging with groups, attachments and read receipts; college communities with roles and announcements; events with RSVP and reminders; a student marketplace (no payments); reporting; an administration console with user suspension, report handling, content removal, college management and an audit log; spam limits; security headers.
 
-1. Friend/follow requests and connection lists.
-2. One-to-one and group direct messaging, with safe authorization and reporting.
-3. College-specific communities, course groups and club membership.
-4. Campus events: creation, RSVP and event discovery.
-5. Explore/search with college-aware discovery.
-6. Marketplace with listings, moderation and safety controls.
-7. Notifications and activity inbox.
-8. Reporting, blocking, content moderation and admin tools beyond document review.
-9. Student document retention/deletion workflows and privacy request handling.
-10. Product analytics, rate limiting, abuse prevention, backups and operational monitoring.
-
-Do not present these roadmap items as already available.
+Still left:
+1. A separate production database and the other items in `docs/LAUNCH_CHECKLIST.md`.
+2. Browser testing of the screens built in the latest round.
+3. Payments for the marketplace (needs a separate secure design first).
+4. Document retention and deletion workflows, privacy-request handling, product analytics, backups and monitoring.
+5. Legal review of the privacy and terms pages.
 
 ## 9. Immediate next steps
 
