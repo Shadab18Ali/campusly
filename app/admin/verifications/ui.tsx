@@ -74,6 +74,7 @@ export default function AdminVerifications() {
       </div>
       {error && <div role="alert" className="mb-4 flex items-start gap-2 border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700"><AlertCircle size={17} className="mt-0.5 shrink-0"/>{error}</div>}
       {loading ? <div className="border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">Loading applications…</div>
+        : error && items.length === 0 ? null
         : items.length === 0 ? <div className="border border-dashed border-slate-300 bg-white p-12 text-center"><Check className="mx-auto text-emerald-600" size={30}/><h2 className="mt-3 text-lg font-black">You’re all caught up.</h2><p className="mt-1 text-sm text-slate-500">New student verification requests will appear here.</p></div>
         : <div className="space-y-4">{items.map((item) => <article key={item.id} className="grid gap-5 border border-slate-200 bg-white p-5 lg:grid-cols-[minmax(0,1fr)_240px]">
           <div>
@@ -98,7 +99,7 @@ export default function AdminVerifications() {
       {preview && <div role="dialog" aria-modal="true" aria-label="Document preview" className="fixed inset-0 z-50 grid place-items-center bg-slate-950/80 p-3 md:p-8" onClick={() => setPreview(null)}>
         <div className="flex max-h-[92vh] w-full max-w-5xl flex-col bg-white p-3 md:p-5" onClick={(e) => e.stopPropagation()}>
           <div className="mb-3 flex items-center justify-between gap-3"><div><b className="text-sm">{preview.student.full_name} — student document</b><p className="text-xs text-slate-500">Private preview link expires shortly</p></div><button onClick={() => setPreview(null)} aria-label="Close preview" className="border px-3 py-2 text-sm font-bold">Close</button></div>
-          {preview.signed_url.toLowerCase().includes(".pdf") ? <iframe title="Student document PDF" src={preview.signed_url} className="min-h-[65vh] w-full border"/> : <img src={preview.signed_url} alt="Submitted student identity document" className="max-h-[75vh] w-full object-contain bg-slate-100"/>}
+          {/\.pdf(\?|$)/i.test(preview.signed_url.split("?")[0]) || preview.signed_url.toLowerCase().split("?")[0].endsWith(".pdf") ? <iframe title="Student document PDF" src={preview.signed_url} className="min-h-[65vh] w-full border"/> : <img src={preview.signed_url} alt="Submitted student identity document" className="max-h-[75vh] w-full object-contain bg-slate-100"/>}
         </div>
       </div>}
     </section>

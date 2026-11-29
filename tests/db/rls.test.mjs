@@ -506,3 +506,110 @@ test("blocking overrides friendship for posts", async () => {
   const seen = await asUser(db, friend, async (c) => (await c.query("select id from public.posts where id=$1", [postId])).rows);
   assert.equal(seen.length, 0);
 });
+
+// ---------- Hardening and stories (migration 0015) ----------
+test("a student cannot have two pending verification requests", async () => {
+  const u = await createUser(db, { name: "Pending Twice" });
+  await db.query("insert into public.student_verifications(user_id,document_path,document_type) values ($1,$2,'college_id')", [u, `${u}/a.pdf`]);
+  const err = await asUser(db, u, (c) => fails(c,
+    "insert into public.student_verifications(user_id,document_path,document_type,status) values ($1,$2,'college_id','pending')", [u, `${u}/b.pdf`]));
+  assert.ok(err, "second pending request should be refused");
+});
+
+test("authors can edit post text but not the creation date", async () => {
+  const a = await createUser(db, { name: "Edit Author", college: "Campus E", verified: true });
+  const { rows: [{ id }] } = await db.query("insert into public.posts(user_id,content) values ($1,'before') returning id", [a]);
+  const edited = await asUser(db, a, async (c) =>
+    (await c.query("update public.posts set content='after' where id=$1 returning content", [id])).rows[0].content);
+  assert.equal(edited, "after");
+  const dateChange = await asUser(db, a, (c) => fails(c, "update public.posts set created_at = now() - interval '9 days' where id=$1", [id]));
+  assert.match(dateChange ?? "", /permission denied/);
+});
+
+test("posting more than 30 times in an hour is refused", async () => {
+  const a = await createUser(db, { name: "Spammer", college: "Campus SP", verified: true });
+  for (let i = 0; i < 30; i += 1) await db.query("insert into public.posts(user_id,content) values ($1,$2)", [a, `post ${i}`]);
+  const err = await asUser(db, a, (c) => fails(c, "insert into public.posts(user_id,content) values ($1,'one too many')", [a]));
+  assert.match(err ?? "", /too quickly/);
+});
+
+test("media follows visibility: same college and friends see it, strangers and blocked users do not", async () => {
+  const owner = await createUser(db, { name: "Media Owner", college: "Campus M1", verified: true });
+  const classmate = await createUser(db, { name: "Media Classmate", college: "Campus M1", verified: true });
+  const stranger = await createUser(db, { name: "Media Stranger", college: "Campus M2", verified: true });
+  const friend = await createUser(db, { name: "Media Friend", college: "Campus M3", verified: true });
+  await db.query("insert into storage.objects(bucket_id,name,owner) values ('campus-media',$1,$2)", [`${owner}/photo.png`, owner]);
+  const count = (uid) => asUser(db, uid, async (c) => (await c.query("select name from storage.objects where bucket_id='campus-media'")).rows.length);
+  assert.equal(await count(owner), 1);
+  assert.equal(await count(classmate), 1);
+  assert.equal(await count(stranger), 0);
+  assert.equal(await count(friend), 0);
+  await db.query("insert into public.friendships(requester_id,addressee_id,status,responded_at) values ($1,$2,'accepted',now())", [owner, friend]);
+  assert.equal(await count(friend), 1);
+  await db.query("insert into public.user_blocks(blocker_id,blocked_id) values ($1,$2)", [owner, classmate]);
+  assert.equal(await count(classmate), 0);
+});
+
+test("story reactions: visible story can be reacted to, others cannot", async () => {
+  const owner = await createUser(db, { name: "Story Owner", college: "Campus ST1", verified: true });
+  const classmate = await createUser(db, { name: "Story Classmate", college: "Campus ST1", verified: true });
+  const stranger = await createUser(db, { name: "Story Stranger", college: "Campus ST2", verified: true });
+  const { rows: [{ id: storyId }] } = await db.query(
+    "insert into public.stories(user_id,image_path,media_type) values ($1,$2,'video') returning id", [owner, `${owner}/clip.mp4`]);
+  const ok = await asUser(db, classmate, (c) => fails(c, "insert into public.story_reactions(story_id,user_id,emoji) values ($1,$2,'🔥')", [storyId, classmate]));
+  assert.equal(ok, null);
+  const refused = await asUser(db, stranger, (c) => fails(c, "insert into public.story_reactions(story_id,user_id,emoji) values ($1,$2,'🔥')", [storyId, stranger]));
+  assert.ok(refused);
+});
+
+// ---------- Profile photos, privacy and suspension (migration 0016) ----------
+test("students cannot read or write suspension fields", async () => {
+  const u = await createUser(db, { name: "Susp Reader", college: "Campus SU", verified: true });
+  const read = await asUser(db, u, (c) => fails(c, "select suspended_at from public.profiles where id=$1", [u]));
+  assert.match(read ?? "", /permission denied/);
+  const write = await asUser(db, u, (c) => fails(c, "update public.profiles set suspended_at = null where id=$1", [u]));
+  assert.match(write ?? "", /permission denied/);
+});
+
+test("a student can set their own avatar and privacy", async () => {
+  const u = await createUser(db, { name: "Avatar Owner", college: "Campus AV", verified: true });
+  const rows = await asUser(db, u, async (c) =>
+    (await c.query("update public.profiles set avatar_path=$2, is_private=true where id=$1 returning id", [u, `${u}/avatar.png`])).rowCount);
+  assert.equal(rows, 1);
+});
+
+test("a private account's posts are hidden from college mates but visible to friends", async () => {
+  const owner = await createUser(db, { name: "Private Owner", college: "Campus PV", verified: true });
+  const mate = await createUser(db, { name: "Private Mate", college: "Campus PV", verified: true });
+  const friend = await createUser(db, { name: "Private Friend", college: "Campus PV", verified: true });
+  await db.query("update public.profiles set is_private = true where id=$1", [owner]);
+  const { rows: [{ id: postId }] } = await db.query("insert into public.posts(user_id,content) values ($1,'private post') returning id", [owner]);
+  const seen = (uid) => asUser(db, uid, async (c) => (await c.query("select id from public.posts where id=$1", [postId])).rows.length);
+  assert.equal(await seen(mate), 0);
+  await db.query("insert into public.friendships(requester_id,addressee_id,status,responded_at) values ($1,$2,'accepted',now())", [owner, friend]);
+  assert.equal(await seen(friend), 1);
+  assert.equal(await seen(owner), 1);
+});
+
+test("a suspended account loses access and its posts disappear for others", async () => {
+  const author = await createUser(db, { name: "Susp Author", college: "Campus SX", verified: true });
+  const mate = await createUser(db, { name: "Susp Mate", college: "Campus SX", verified: true });
+  const { rows: [{ id: postId }] } = await db.query("insert into public.posts(user_id,content) values ($1,'before ban') returning id", [author]);
+  assert.equal(await asUser(db, mate, async (c) => (await c.query("select id from public.posts where id=$1", [postId])).rows.length), 1);
+  await db.query("update public.profiles set suspended_at = now(), suspended_reason='test' where id=$1", [author]);
+  assert.equal(await asUser(db, mate, async (c) => (await c.query("select id from public.posts where id=$1", [postId])).rows.length), 0);
+  assert.equal(await asUser(db, author, async (c) => (await c.query("select id from public.posts")).rows.length), 0);
+  assert.equal(await asUser(db, author, async (c) => (await c.query("select public.am_i_suspended() as s")).rows[0].s), true);
+  const post = await asUser(db, author, (c) => fails(c, "insert into public.posts(user_id,content) values ($1,'still here')", [author]));
+  assert.ok(post, "a suspended account cannot post");
+});
+
+test("profile-media: verified students read it, only the owner uploads", async () => {
+  const owner = await createUser(db, { name: "Pm Owner", college: "Campus PM", verified: true });
+  const other = await createUser(db, { name: "Pm Other", college: "Campus PM2", verified: true });
+  await db.query("insert into storage.objects(bucket_id,name,owner) values ('profile-media',$1,$2)", [`${owner}/avatar.png`, owner]);
+  const seen = await asUser(db, other, async (c) => (await c.query("select name from storage.objects where bucket_id='profile-media'")).rows.length);
+  assert.equal(seen, 1);
+  const forged = await asUser(db, other, (c) => fails(c, "insert into storage.objects(bucket_id,name,owner) values ('profile-media',$1,$2)", [`${owner}/evil.png`, other]));
+  assert.ok(forged, "uploading into another student's folder must be refused");
+});
