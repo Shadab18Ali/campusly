@@ -506,3 +506,15 @@ test("blocking overrides friendship for posts", async () => {
   const seen = await asUser(db, friend, async (c) => (await c.query("select id from public.posts where id=$1", [postId])).rows);
   assert.equal(seen.length, 0);
 });
+
+test("post kind defaults to 'moment' and only allows moment or question", async () => {
+  const r = await asUser(db, verified, (c) => c.query(
+    "insert into public.posts(user_id, content) values ($1,'kind default') returning kind", [verified]), { commit: true });
+  assert.equal(r.rows[0].kind, "moment");
+  const q = await asUser(db, verified, (c) => c.query(
+    "insert into public.posts(user_id, content, kind) values ($1,'a question','question') returning kind", [verified]), { commit: true });
+  assert.equal(q.rows[0].kind, "question");
+  const bad = await asUser(db, verified, (c) => fails(c,
+    "insert into public.posts(user_id, content, kind) values ($1,'x','event')", [verified]));
+  assert.ok(bad);
+});

@@ -1,3 +1,48 @@
 "use client";
-import Link from "next/link";import {useState} from "react";import {useRouter} from "next/navigation";import {createClient} from "@/lib/supabase/client";
-export default function Login(){const router=useRouter();const [email,setEmail]=useState("");const [password,setPassword]=useState("");const [error,setError]=useState("");const [busy,setBusy]=useState(false);async function submit(e:React.FormEvent){e.preventDefault();setBusy(true);setError("");try{const sb=createClient();const {error}=await sb.auth.signInWithPassword({email,password});if(error)throw error;const next=new URLSearchParams(window.location.search).get("next");router.push(next&&next.startsWith("/")&&!next.startsWith("//")?next:"/dashboard");router.refresh();}catch(e){setError(e instanceof Error?e.message:"Login failed");}finally{setBusy(false);}}return <main className="grid min-h-screen place-items-center px-5"><div className="card w-full max-w-md p-8"><Link href="/" className="campus-wordmark">campusly<span>.</span></Link><h1 className="mt-8 text-3xl font-black">Good to see you again.</h1><p className="mt-2 text-sm text-slate-500">Your campus people are one login away.</p><form onSubmit={submit} className="mt-7 space-y-4"><label className="block text-sm font-bold">Email<input required type="email" className="input mt-2" value={email} onChange={e=>setEmail(e.target.value)}/></label><label className="block text-sm font-bold">Password<input required type="password" className="input mt-2" value={password} onChange={e=>setPassword(e.target.value)}/></label><div className="text-right"><Link href="/forgot-password" className="text-xs font-bold text-violet-600">Forgot password?</Link></div>{error&&<p role="alert" className="text-sm text-rose-600">{error}</p>}<button disabled={busy} className="btn w-full">{busy?"Signing in…":"Log in to Campusly"}</button></form><p className="mt-6 text-center text-sm text-slate-500">New here? <Link href="/signup" className="font-bold text-violet-600">Create account</Link></p></div></main>}
+import Link from "next/link";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
+import { AuthShell, Field, SubmitButton, emailError, focusFirstInvalid } from "../components/auth";
+
+export default function Login() {
+  const router = useRouter();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [touched, setTouched] = useState({ email: false, password: false });
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const eErr = touched.email ? emailError(email) : "";
+  const pErr = touched.password && !password ? "Enter your password." : "";
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    setTouched({ email: true, password: true });
+    if (emailError(email) || !password) { focusFirstInvalid(); return; }
+    setBusy(true);
+    try {
+      const sb = createClient();
+      const { error } = await sb.auth.signInWithPassword({ email: email.trim(), password });
+      if (error) throw error;
+      const next = new URLSearchParams(window.location.search).get("next");
+      router.push(next && next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard");
+      router.refresh();
+    } catch (e) {
+      const m = e instanceof Error ? e.message : "";
+      setError(/not confirmed/i.test(m) ? "Please confirm your email first — check your inbox for the link we sent." : /invalid login/i.test(m) ? "That email and password don’t match. Check them or reset your password." : m || "We couldn’t log you in. Please try again.");
+    } finally { setBusy(false); }
+  }
+
+  return (
+    <AuthShell back={{ href: "/", label: "Home" }} title="Good to see you again." intro="Your campus people are one login away." footer={<>New here? <Link href="/signup">Create account</Link></>}>
+      <form onSubmit={submit} className="auth-form" noValidate>
+        <Field id="email" label="Email address" type="email" value={email} onChange={setEmail} onBlur={() => setTouched((t) => ({ ...t, email: true }))} error={eErr} autoComplete="email" inputMode="email" />
+        <Field id="password" label="Password" type="password" value={password} onChange={setPassword} onBlur={() => setTouched((t) => ({ ...t, password: true }))} error={pErr} autoComplete="current-password" />
+        <div style={{ textAlign: "right", marginTop: -8 }}><Link href="/forgot-password" className="text-link">Forgot password?</Link></div>
+        {error && <p role="alert" className="form-error">{error}</p>}
+        <SubmitButton busy={busy} busyLabel="Signing in…">Log in to Campusly</SubmitButton>
+      </form>
+    </AuthShell>
+  );
+}

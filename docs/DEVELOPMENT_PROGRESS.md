@@ -42,7 +42,10 @@ Last updated: 25 November 2026 · Branch: `feat/admin-verification`
 | Post edit/delete and comment delete UI | [~] | Built; uses existing RLS; not browser-tested |
 | Pagination, share page | ⬜ | |
 | Stories (video, viewer, reactions) | ⬜ | Image stories present, not tested |
-| Explore / search / suggestions | ⬜ | |
+| Explore (events and clubs) | [~] | `/explore`; reads `campus_events` and `clubs`; no UI to add events/clubs yet |
+| Saved view | [~] | `/saved`; posts in account, events on device |
+| Feed categories (Questions / Moments) | [~] | Migration 0015 `posts.kind`; UI degrades if not applied |
+| Search / suggestions | ⬜ | |
 | Friends and blocking (Part 5) | [~] | Migration 0012; UI at /friends; not browser-tested |
 | Messaging (Part 6) | ⬜ | |
 | Communities (Part 7) | ⬜ | Tables only |
