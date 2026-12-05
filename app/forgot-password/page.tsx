@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { createRecoveryClient } from "@/lib/supabase/recovery";
 import { AuthShell, Field, SubmitButton, emailError, focusFirstInvalid } from "../components/auth";
 
 export default function ForgotPassword() {
@@ -16,7 +16,7 @@ export default function ForgotPassword() {
     if (emailError(email)) { focusFirstInvalid(); return; }
     setBusy(true);
     try {
-      const sb = createClient();
+      const sb = createRecoveryClient();
       const { error } = await sb.auth.resetPasswordForEmail(email.trim(), { redirectTo: window.location.origin + "/reset-password" });
       if (error) throw error;
       setSent(true);
