@@ -12,7 +12,7 @@ Next.js App Router, TypeScript, Tailwind CSS, Supabase Auth, PostgreSQL with RLS
 1. Install Node.js 20.9 or newer.
 2. Run `npm install`.
 3. Copy `.env.example` to `.env.local` and set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
-4. Run migrations 0001–0005 in numerical order in the Supabase SQL Editor, after checking which have already been applied.
+4. Run migrations 0001–0014 in numerical order in the Supabase SQL Editor, after checking which have already been applied.
 5. Configure Supabase Auth Site URL and redirect allowlist for local and deployed confirmation/reset routes.
 6. Run `npm run dev`.
 7. Database tests (local Postgres only, never a production project): `DATABASE_URL=postgres://postgres:postgres@localhost:5432/campusly_test npm run test:db`. See `tests/db/README.md`.
@@ -21,7 +21,8 @@ Next.js App Router, TypeScript, Tailwind CSS, Supabase Auth, PostgreSQL with RLS
 - **Implemented foundation:** landing page, authentication, email confirmation, password recovery, profile, dashboard and student document submission.
 - **Implemented social foundation:** database/UI starting points for posts, likes, comments, saved posts and stories; needs end-to-end RLS and account testing.
 - **Implemented on development branch:** admin verification review page and server-side API with an email allowlist, short-lived private document URLs and audit trail.
-- **Not yet built:** friend requests, direct messaging, mature college communities, full events/marketplace, notifications and moderation suite.
+- **Also built:** comment replies, friends and blocking, notifications, post edit/delete, comment delete and public student profiles (`/u/[id]`).
+- **Not yet built:** direct messaging, mature college communities, full events/marketplace, explore/search, profile photos and moderation suite.
 - **Not launch-ready yet:** migrations, Vercel environment variables, admin permissions, document retention and privacy/legal review must be verified.
 
 ## Admin review setup

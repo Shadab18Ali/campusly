@@ -33,19 +33,22 @@ Last updated: 25 November 2026 · Branch: `feat/admin-verification`
 | Authentication (signup, login, logout, reset) | [~] | Code exists; never tested against Supabase Auth |
 | Email confirmation | [!] | Needs Supabase Auth Site URL, redirect allow-list and SMTP |
 | Student profile edit | ✅ (DB level) | UI not browser-tested |
-| Profile photo / cover / public profile page | ⬜ | |
+| Public profile page (`/u/[id]`) | [~] | Built; not browser-tested |
+| Profile photo / cover | ⬜ | |
 | Verification submission, pending status | [~] | DB enforced and tested |
 | Admin review (approve / reject / audit) | [~] | DB tested; end-to-end not run |
 | Campus feed (text, image, like, comment, save) | [~] | College-scoped at DB level (0007) | DB tested for like/comment/post; UI not browser-tested |
-| Reply to comments, edit/delete UI, pagination, share page | ⬜ | |
+| Comment replies | [~] | Migration 0011 |
+| Post edit/delete and comment delete UI | [~] | Built; uses existing RLS; not browser-tested |
+| Pagination, share page | ⬜ | |
 | Stories (video, viewer, reactions) | ⬜ | Image stories present, not tested |
 | Explore / search / suggestions | ⬜ | |
-| Friends and blocking (Part 5) | ⬜ | |
+| Friends and blocking (Part 5) | [~] | Migration 0012; UI at /friends; not browser-tested |
 | Messaging (Part 6) | ⬜ | |
 | Communities (Part 7) | ⬜ | Tables only |
 | Events (Part 8) | ⬜ | Table only |
 | Marketplace (Part 9) | ⬜ | Nav link points to a missing route |
-| Notifications (Part 10) | ⬜ | |
+| Notifications (Part 10) | [~] | Migration 0013; UI at /notifications; not browser-tested |
 | Admin: moderation, reports, suspension, colleges, audit viewer (Part 11) | ⬜ | |
 | Campus-scoped feed | ✅ (DB) | Migration 0007 |
 | Server-side route protection (middleware) | [~] | `middleware.ts`, live-checked |
