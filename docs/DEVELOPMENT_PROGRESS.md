@@ -65,3 +65,16 @@ Last updated: 25 November 2026 · Branch: `feat/admin-verification`
 5. Create one admin account and one test student account, and confirm each has a profile row.
 6. Review `npm audit` findings (1 moderate, 1 high reported at install).
 7. Get legal review of the privacy and terms pages before any real student is onboarded.
+
+## Phase 2 (migrations 0016–0019)
+
+| Feature | Status | Notes |
+|---|---|---|
+| Profile photos | [~] | 0016; private campus-media bucket, signed URLs |
+| Event RSVP / saved events / club join | [~] | 0016 |
+| Reports and moderation (admin screen, hide, suspend) | [~] | 0017 |
+| Marketplace | [~] | 0018 |
+| Direct messages (friends + listing sellers) | [~] | 0019; 5s polling |
+| Search, feed pagination, share links, admin events/clubs | [x] | App code only |
+
+[~] = needs the migration applied in Supabase.

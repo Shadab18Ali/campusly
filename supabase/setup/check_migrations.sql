@@ -14,5 +14,10 @@ select m, applied from (values
  ('0011 comment replies', exists(select 1 from information_schema.columns where table_name='post_comments' and column_name='parent_id')),
  ('0012 friends and blocking', to_regclass('public.friendships') is not null and to_regclass('public.user_blocks') is not null),
  ('0013 notifications', to_regclass('public.notifications') is not null),
- ('0014 friends see posts', exists(select 1 from pg_proc where proname='are_friends'))
+ ('0014 friends see posts', exists(select 1 from pg_proc where proname='are_friends')),
+ ('0015 post kind', exists(select 1 from information_schema.columns where table_name='posts' and column_name='kind')),
+ ('0016 events, RSVP, clubs, avatars', to_regclass('public.event_rsvps') is not null and to_regclass('public.saved_events') is not null and to_regclass('public.club_members') is not null),
+ ('0017 reports and moderation', to_regclass('public.reports') is not null and exists(select 1 from information_schema.columns where table_name='posts' and column_name='hidden_at')),
+ ('0018 marketplace', to_regclass('public.listings') is not null),
+ ('0019 direct messages', to_regclass('public.messages') is not null)
 ) as t(m, applied) order by m;

@@ -518,3 +518,101 @@ test("post kind defaults to 'moment' and only allows moment or question", async 
     "insert into public.posts(user_id, content, kind) values ($1,'x','event')", [verified]));
   assert.ok(bad);
 });
+
+// ---------- Migrations 0016-0019: events, moderation, marketplace, messages ----------
+const collegeOf = async (uid) => (await db.query("select college_id from public.profiles where id=$1", [uid])).rows[0].college_id;
+
+test("profile photo path must be inside the student's own folder", async () => {
+  await asUser(db, verified, (c) => c.query("update public.profiles set avatar_path=$1 where id=$2", [`${verified}/avatar-1`, verified]), { commit: true });
+  const err = await asUser(db, verified, (c) => fails(c, "update public.profiles set avatar_path=$1 where id=$2", [`${otherVerified}/avatar-x`, verified]));
+  assert.ok(err);
+  const other = await asUser(db, verified, (c) => c.query("update public.profiles set avatar_path=$1 where id=$2", ["x/y", otherVerified]));
+  assert.equal(other.rowCount, 0); // cannot touch someone else's profile row
+});
+
+test("events: RSVP, save and club join work for same-college students only", async () => {
+  const collegeA = await collegeOf(verified);
+  const ev = (await db.query("insert into public.campus_events(college_id,title,starts_at,venue,organizer) values ($1,'Fest',now()+interval '1 day','Hall','Cultural Club') returning id", [collegeA])).rows[0].id;
+  const club = (await db.query("insert into public.clubs(college_id,name) values ($1,'Film Club') returning id", [collegeA])).rows[0].id;
+  await asUser(db, verified, (c) => c.query("insert into public.event_rsvps(event_id,user_id,status) values ($1,$2,'going')", [ev, verified]), { commit: true });
+  await asUser(db, verified, (c) => c.query("insert into public.saved_events(user_id,event_id) values ($1,$2)", [verified, ev]), { commit: true });
+  await asUser(db, verified, (c) => c.query("insert into public.club_members(club_id,user_id) values ($1,$2)", [club, verified]), { commit: true });
+  assert.ok(await asUser(db, otherVerified, (c) => fails(c, "insert into public.event_rsvps(event_id,user_id,status) values ($1,$2,'going')", [ev, otherVerified])));
+  assert.ok(await asUser(db, otherVerified, (c) => fails(c, "insert into public.saved_events(user_id,event_id) values ($1,$2)", [otherVerified, ev])));
+  assert.ok(await asUser(db, otherVerified, (c) => fails(c, "insert into public.club_members(club_id,user_id) values ($1,$2)", [club, otherVerified])));
+  assert.ok(await asUser(db, unverified, (c) => fails(c, "insert into public.event_rsvps(event_id,user_id,status) values ($1,$2,'going')", [ev, unverified])));
+  const seen = await asUser(db, otherVerified, (c) => c.query("select count(*)::int n from public.event_rsvps where event_id=$1", [ev]));
+  assert.equal(seen.rows[0].n, 0);
+  const mine = await asUser(db, otherVerified, (c) => c.query("select count(*)::int n from public.saved_events"));
+  assert.equal(mine.rows[0].n, 0);
+  assert.ok(await asUser(db, verified, (c) => fails(c, "update public.campus_events set title='hacked' where id=$1", [ev]))); // events are admin-only writes
+});
+
+test("reports: verified students can file one, cannot read others', cannot pre-set a status", async () => {
+  const post = (await db.query("insert into public.posts(user_id,content) values ($1,'reportable') returning id", [otherVerified])).rows[0].id;
+  await db.query("insert into public.friendships(requester_id,addressee_id,status,responded_at) values ($1,$2,'accepted',now())", [verified, otherVerified]);
+  await asUser(db, verified, (c) => c.query("insert into public.reports(reporter_id,target_type,target_id,reason) values ($1,'post',$2,'spam')", [verified, post]), { commit: true });
+  assert.ok(await asUser(db, verified, (c) => fails(c, "insert into public.reports(reporter_id,target_type,target_id,reason) values ($1,'post',$2,'spam')", [verified, post]))); // duplicate
+  assert.ok(await asUser(db, verified, (c) => fails(c, "insert into public.reports(reporter_id,target_type,target_id,reason,status) values ($1,'profile',$2,'spam','actioned')", [verified, otherVerified])));
+  assert.ok(await asUser(db, unverified, (c) => fails(c, "insert into public.reports(reporter_id,target_type,target_id,reason) values ($1,'post',$2,'spam')", [unverified, post])));
+  const others = await asUser(db, otherVerified, (c) => c.query("select count(*)::int n from public.reports"));
+  assert.equal(others.rows[0].n, 0);
+  assert.ok(await asUser(db, verified, (c) => fails(c, "update public.reports set status='dismissed'")));
+  assert.ok(await asUser(db, verified, (c) => fails(c, "select * from public.admin_actions")));
+});
+
+test("hidden posts and comments disappear for students", async () => {
+  const post = (await db.query("insert into public.posts(user_id,content) values ($1,'to be hidden') returning id", [verified])).rows[0].id;
+  const com = (await db.query("insert into public.post_comments(post_id,user_id,body) values ($1,$2,'rude') returning id", [post, verified])).rows[0].id;
+  let n = await asUser(db, verified, (c) => c.query("select count(*)::int n from public.posts where id=$1", [post]));
+  assert.equal(n.rows[0].n, 1);
+  await db.query("update public.post_comments set hidden_at=now() where id=$1", [com]);
+  n = await asUser(db, verified, (c) => c.query("select count(*)::int n from public.post_comments where id=$1", [com]));
+  assert.equal(n.rows[0].n, 0);
+  await db.query("update public.posts set hidden_at=now() where id=$1", [post]);
+  n = await asUser(db, verified, (c) => c.query("select count(*)::int n from public.posts where id=$1", [post]));
+  assert.equal(n.rows[0].n, 0);
+});
+
+test("marketplace: college-scoped, seller-owned, no self-hiding", async () => {
+  const collegeA = await collegeOf(verified), collegeB = await collegeOf(otherVerified);
+  const ins = (c, uid, college) => c.query("insert into public.listings(seller_id,college_id,title,price_inr) values ($1,$2,'Engineering Maths',250) returning id", [uid, college]);
+  const id = (await asUser(db, verified, (c) => ins(c, verified, collegeA), { commit: true })).rows[0].id;
+  assert.ok(await asUser(db, verified, (c) => fails(c, "insert into public.listings(seller_id,college_id,title) values ($1,$2,'Wrong college')", [verified, collegeB])));
+  assert.ok(await asUser(db, unverified, (c) => fails(c, "insert into public.listings(seller_id,college_id,title) values ($1,$2,'Nope nope')", [unverified, collegeA])));
+  let n = await asUser(db, otherVerified, (c) => c.query("select count(*)::int n from public.listings where id=$1", [id]));
+  assert.equal(n.rows[0].n, 0);
+  assert.ok(await asUser(db, verified, (c) => fails(c, "update public.listings set hidden_at=now() where id=$1", [id])));
+  await asUser(db, verified, (c) => c.query("update public.listings set status='sold' where id=$1", [id]), { commit: true });
+  const stranger = await asUser(db, otherVerified, (c) => c.query("update public.listings set title='mine now' where id=$1", [id]));
+  assert.equal(stranger.rowCount, 0);
+});
+
+test("messages: friends, listing buyers, blocks and read receipts", async () => {
+  const collegeA = await collegeOf(verified);
+  const buyer = await createUser(db, { name: "Buyer", college: "Campus A", verified: true });
+  const listing = (await db.query("insert into public.listings(seller_id,college_id,title) values ($1,$2,'Calculator') returning id", [verified, collegeA])).rows[0].id;
+  // not friends: plain DM is refused
+  assert.ok(await asUser(db, buyer, (c) => fails(c, "insert into public.messages(sender_id,recipient_id,body) values ($1,$2,'hi')", [buyer, verified])));
+  // buyer -> seller about a listing is allowed, then the seller can reply and the buyer can continue
+  await asUser(db, buyer, (c) => c.query("insert into public.messages(sender_id,recipient_id,body,listing_id) values ($1,$2,'Is it available?',$3)", [buyer, verified, listing]), { commit: true });
+  await asUser(db, verified, (c) => c.query("insert into public.messages(sender_id,recipient_id,body) values ($1,$2,'Yes!')", [verified, buyer]), { commit: true });
+  await asUser(db, buyer, (c) => c.query("insert into public.messages(sender_id,recipient_id,body) values ($1,$2,'Great, deal')", [buyer, verified]), { commit: true });
+  // friends can message
+  await asUser(db, verified, (c) => c.query("insert into public.messages(sender_id,recipient_id,body) values ($1,$2,'Hello friend')", [verified, otherVerified]), { commit: true });
+  // a third party cannot read the conversation
+  const third = await createUser(db, { name: "Third", college: "Campus A", verified: true });
+  const seen = await asUser(db, third, (c) => c.query("select count(*)::int n from public.messages"));
+  assert.equal(seen.rows[0].n, 0);
+  // cannot spoof the sender
+  assert.ok(await asUser(db, third, (c) => fails(c, "insert into public.messages(sender_id,recipient_id,body) values ($1,$2,'spoof')", [buyer, verified])));
+  // recipient can mark read, but cannot edit the text; sender cannot mark read
+  const rec = await asUser(db, otherVerified, (c) => c.query("update public.messages set read_at=now() where recipient_id=$1", [otherVerified]), { commit: true });
+  assert.equal(rec.rowCount, 1);
+  assert.ok(await asUser(db, otherVerified, (c) => fails(c, "update public.messages set body='edited' where recipient_id=$1", [otherVerified])));
+  const snd = await asUser(db, verified, (c) => c.query("update public.messages set read_at=now() where sender_id=$1", [verified]));
+  assert.equal(snd.rowCount, 0);
+  // blocking stops messages
+  await db.query("insert into public.user_blocks(blocker_id,blocked_id) values ($1,$2)", [otherVerified, verified]);
+  assert.ok(await asUser(db, verified, (c) => fails(c, "insert into public.messages(sender_id,recipient_id,body) values ($1,$2,'still there?')", [verified, otherVerified])));
+});

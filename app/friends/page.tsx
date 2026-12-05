@@ -140,7 +140,7 @@ export default function FriendsPage() {
                 {friends.map((f) => (
                   <li key={f.id} className="flex items-center justify-between gap-3">
                     <span className="font-bold">{name(otherOf(f))}</span>
-                    <button className="text-xs font-bold text-slate-600" onClick={() => removeRow(f.id, "Friend removed.")}>Remove</button>
+                    <span className="flex gap-4"><Link className="text-xs font-bold text-violet-600" href={"/messages/" + otherOf(f)}>Message</Link><button className="text-xs font-bold text-slate-600" onClick={() => removeRow(f.id, "Friend removed.")}>Remove</button></span>
                   </li>
                 ))}
                 {friends.length === 0 && <li className="text-sm text-slate-500">No friends yet. Search above to find classmates.</li>}

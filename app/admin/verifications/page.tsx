@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ShieldCheck, ArrowLeft } from "lucide-react";
 import { getAdminSession } from "@/lib/supabase/admin-auth";
 import AdminVerifications from "./ui";
+import AdminNav from "../AdminNav";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +24,7 @@ export default async function AdminVerificationsPage() {
           </div>
           <span className="border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600">{user.email}</span>
         </header>
+        <AdminNav active="/admin/verifications" />
         <AdminVerifications />
       </div>
     </main>

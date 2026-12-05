@@ -2,31 +2,35 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Bookmark, CalendarDays, Heart, HelpCircle, ImagePlus, MessageCircle, MoreHorizontal, Pencil, Plus, Send, ShieldCheck, X } from "lucide-react";
+import { Bookmark, CalendarDays, Heart, HelpCircle, ImagePlus, MessageCircle, MoreHorizontal, Pencil, Plus, Send, Share2, ShieldCheck, X } from "lucide-react";
 import CampusShell from "./CampusShell";
 import EventCard from "./EventCard";
+import Avatar, { useAvatarUrls } from "./Avatar";
+import ReportDialog, { type ReportTarget } from "./ReportDialog";
 import { useCampus } from "./useCampus";
-import { fetchUpcomingEvents, type CampusEvent } from "@/lib/campus";
+import { useEvents } from "./useEvents";
+import { fetchEvents, fetchUpcomingEvents, type CampusEvent } from "@/lib/campus";
 import { stamp } from "@/lib/format";
-import { useSavedEvents } from "@/lib/useSavedEvents";
 
 type Kind = "moment" | "question";
-type Post = { id: string; user_id: string; kind?: Kind; content: string; image_path: string | null; created_at: string; profiles?: { full_name: string } | null; post_likes?: { user_id: string }[]; post_comments?: { id: string }[] };
-type Comment = { id: string; post_id: string; parent_id: string | null; user_id: string; body: string; created_at: string; profiles?: { full_name: string } | null };
+type Post = { id: string; user_id: string; kind?: Kind; content: string; image_path: string | null; created_at: string; profiles?: { full_name: string; avatar_path?: string | null } | null; post_likes?: { user_id: string }[]; post_comments?: { id: string }[] };
+type Comment = { id: string; post_id: string; parent_id: string | null; user_id: string; body: string; created_at: string; profiles?: { full_name: string; avatar_path?: string | null } | null };
 type Story = { id: string; image_path: string; profiles?: { full_name: string } | null };
 type Filter = "all" | "events" | "question" | "moment";
 
-const BASE = "id,user_id,content,image_path,created_at,profiles!posts_user_id_fkey(full_name),post_likes(user_id),post_comments(id)";
+const BASE = "id,user_id,content,image_path,created_at,profiles!posts_user_id_fkey(full_name,avatar_path),post_likes(user_id),post_comments(id)";
 const IMG_OK = ["image/jpeg", "image/png", "image/webp"];
+const PAGE = 20;
 
 export default function Feed({ mode }: { mode: "feed" | "saved" }) {
   const router = useRouter();
   const saved = mode === "saved";
-  const { sb, me, unread, error: setupError } = useCampus(saved ? "/saved" : "/dashboard");
-  const { ids: savedEventIds, toggle: toggleEvent } = useSavedEvents();
+  const campus = useCampus(saved ? "/saved" : "/dashboard");
+  const { sb, me, error: setupError } = campus;
 
   const [filter, setFilter] = useState<Filter>("all");
   const [kindOk, setKindOk] = useState(true);
+  const [limit, setLimit] = useState(PAGE);
   const [posts, setPosts] = useState<Post[]>([]);
   const [comments, setComments] = useState<Comment[]>([]);
   const [stories, setStories] = useState<Story[]>([]);
@@ -37,6 +41,7 @@ export default function Feed({ mode }: { mode: "feed" | "saved" }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [notice, setNotice] = useState("");
+  const [report, setReport] = useState<{ type: ReportTarget; id: string } | null>(null);
 
   const [text, setText] = useState("");
   const [photo, setPhoto] = useState<File | null>(null);
@@ -49,10 +54,14 @@ export default function Feed({ mode }: { mode: "feed" | "saved" }) {
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
 
+  const eventIds = [...events, ...savedEvents].map((e) => e.id);
+  const ev = useEvents(sb, me, eventIds);
+  const avatars = useAvatarUrls(sb, [...posts.map((p) => p.profiles?.avatar_path), ...comments.map((c) => c.profiles?.avatar_path)]);
+
   const load = useCallback(async () => {
     if (!sb || !me) return;
     if (!me.verified) { setLoading(false); return; }
-    setLoading(true); setLoadError("");
+    setLoadError("");
     const { data: saves } = await sb.from("saved_posts").select("post_id").eq("user_id", me.id);
     const ids = new Set((saves || []).map((s: { post_id: string }) => s.post_id));
     setSavedIds(ids);
@@ -60,7 +69,7 @@ export default function Feed({ mode }: { mode: "feed" | "saved" }) {
     let rows: Post[] = [];
     if (!saved || ids.size > 0) {
       const fetchPosts = (withKind: boolean) => {
-        let q = sb.from("posts").select(withKind ? BASE + ",kind" : BASE).order("created_at", { ascending: false }).limit(30);
+        let q = sb.from("posts").select(withKind ? BASE + ",kind" : BASE).order("created_at", { ascending: false }).limit(limit);
         if (saved) q = q.in("id", [...ids]);
         return q;
       };
@@ -72,40 +81,38 @@ export default function Feed({ mode }: { mode: "feed" | "saved" }) {
     setPosts(rows);
 
     if (rows.length) {
-      const { data: c } = await sb.from("post_comments").select("id,post_id,parent_id,user_id,body,created_at,profiles(full_name)").in("post_id", rows.map((p) => p.id)).order("created_at", { ascending: true });
+      const { data: c } = await sb.from("post_comments").select("id,post_id,parent_id,user_id,body,created_at,profiles(full_name,avatar_path)").in("post_id", rows.map((p) => p.id)).order("created_at", { ascending: true });
       setComments((c || []) as unknown as Comment[]);
     } else setComments([]);
 
     if (!saved) {
-      const [ev, st] = await Promise.all([
+      const [upcoming, st] = await Promise.all([
         fetchUpcomingEvents(sb, 20),
         sb.from("stories").select("id,image_path,profiles(full_name)").gt("expires_at", new Date().toISOString()).order("created_at", { ascending: false }).limit(20),
       ]);
-      setEvents(ev);
+      setEvents(upcoming);
       setStories((st.data || []) as unknown as Story[]);
     }
-    const paths = [...rows.map((p) => p.image_path)].filter(Boolean) as string[];
+    const paths = rows.map((p) => p.image_path).filter(Boolean) as string[];
     const signed = await Promise.all(paths.map(async (path) => { const { data } = await sb.storage.from("campus-media").createSignedUrl(path, 3600); return [path, data?.signedUrl || ""] as const; }));
     setMedia((m) => ({ ...m, ...Object.fromEntries(signed) }));
     setLoading(false);
-  }, [sb, me, saved]);
+  }, [sb, me, saved, limit]);
 
   useEffect(() => { void load(); }, [load]);
 
-  // Story images are signed separately so they never block the feed.
   useEffect(() => {
     if (!sb || !stories.length) return;
     void Promise.all(stories.map(async (s) => { const { data } = await sb.storage.from("campus-media").createSignedUrl(s.image_path, 3600); return [s.image_path, data?.signedUrl || ""] as const; }))
       .then((pairs) => setMedia((m) => ({ ...m, ...Object.fromEntries(pairs) })));
   }, [sb, stories]);
 
-  // Saved events live on this device; fetch their details for the Saved view.
+  // Saved view: fetch details of the events this student saved.
   useEffect(() => {
-    if (!sb || !saved || !me?.verified || !savedEventIds.length) { setSavedEvents([]); return; }
-    void sb.from("campus_events").select("id,title,starts_at,venue").in("id", savedEventIds).order("starts_at").then(({ data }) => setSavedEvents((data || []) as CampusEvent[]));
-  }, [sb, saved, me, savedEventIds]);
+    if (!sb || !saved || !me?.verified || !ev.saved.length) { setSavedEvents([]); return; }
+    void fetchEvents(sb, { ids: ev.saved, upcoming: false, limit: 100 }).then(setSavedEvents);
+  }, [sb, saved, me, ev.saved]);
 
-  // /dashboard?saved=1 (old link) and ?compose=question (Explore empty-state action).
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     if (q.get("saved") === "1") router.replace("/saved");
@@ -187,24 +194,39 @@ export default function Feed({ mode }: { mode: "feed" | "saved" }) {
     const { error } = await sb.from("stories").insert({ user_id: me.id, image_path: path });
     if (error) setNotice(error.message); else await load();
   }
+  async function share(post: Post) {
+    const url = location.origin + "/p/" + post.id;
+    try {
+      if (navigator.share) await navigator.share({ title: "Campusly post", url });
+      else { await navigator.clipboard.writeText(url); setNotice("Link copied. Only verified students can open it."); }
+    } catch { /* share dismissed */ }
+  }
 
-  const me_id = me?.id || "";
+  const meId = me?.id || "";
   const visiblePosts = posts.filter((p) => filter === "all" || filter === "events" ? true : (p.kind || "moment") === filter);
   const chips: { key: Filter; label: string }[] = [{ key: "all", label: "All" }, { key: "events", label: "Events" }, ...(kindOk ? [{ key: "question" as Filter, label: "Questions" }, { key: "moment" as Filter, label: "Campus moments" }] : [])];
 
   function PostCard({ post }: { post: Post }) {
     const isQ = post.kind === "question";
-    const liked = (post.post_likes || []).some((x) => x.user_id === me_id);
+    const liked = (post.post_likes || []).some((x) => x.user_id === meId);
     const isSaved = savedIds.has(post.id);
     const count = post.post_comments?.length || 0;
     const thread = comments.filter((c) => c.post_id === post.id && !c.parent_id);
+    const mine = post.user_id === meId;
+    const av = (p?: { avatar_path?: string | null } | null) => (p?.avatar_path ? avatars[p.avatar_path] : null);
     return (
       <article key={post.id} className={"post-card" + (isQ ? " q-card" : "")}>
         <div className="post-head">
-          <span className="avatar">{(post.profiles?.full_name || "S").slice(0, 1).toUpperCase()}</span>
+          <Avatar name={post.profiles?.full_name || "Student"} url={av(post.profiles)} />
           <div className="post-by"><Link href={"/u/" + post.user_id}><b>{post.profiles?.full_name || "Student"}</b></Link><small>{stamp(post.created_at)}</small></div>
           {kindOk && <span className={"kind-tag " + (isQ ? "q" : "")}>{isQ ? <><HelpCircle size={12} /> QUESTION</> : "MOMENT"}</span>}
-          {post.user_id === me_id && <div className="post-menu"><button className="icon-button" aria-label="More post options" aria-expanded={menuOpen === post.id} onClick={() => setMenuOpen(menuOpen === post.id ? null : post.id)}><MoreHorizontal /></button>{menuOpen === post.id && <div className="post-menu-list"><button onClick={() => { setEditing({ id: post.id, text: post.content }); setMenuOpen(null); }}>Edit post</button><button onClick={() => void deletePost(post)}>Delete post</button></div>}</div>}
+          <div className="post-menu">
+            <button className="icon-button" aria-label="More post options" aria-expanded={menuOpen === post.id} onClick={() => setMenuOpen(menuOpen === post.id ? null : post.id)}><MoreHorizontal /></button>
+            {menuOpen === post.id && <div className="post-menu-list">
+              {mine ? <><button onClick={() => { setEditing({ id: post.id, text: post.content }); setMenuOpen(null); }}>Edit post</button><button onClick={() => void deletePost(post)}>Delete post</button></>
+                : <button onClick={() => { setReport({ type: "post", id: post.id }); setMenuOpen(null); }}>Report post</button>}
+            </div>}
+          </div>
         </div>
         {post.image_path && media[post.image_path] && <img className="post-image" src={media[post.image_path]} alt="Photo shared with this post" />}
         {editing?.id === post.id
@@ -213,6 +235,7 @@ export default function Feed({ mode }: { mode: "feed" | "saved" }) {
         <div className="post-actions">
           <button onClick={() => void toggleLike(post)} aria-label={liked ? "Unlike" : "Like"} aria-pressed={liked} className={liked ? "liked" : ""}><Heart size={19} fill={liked ? "currentColor" : "none"} /><span>{post.post_likes?.length || 0}</span></button>
           <button onClick={() => setCommentOpen(commentOpen === post.id ? null : post.id)} aria-expanded={commentOpen === post.id} aria-label={isQ ? "Answers" : "Comments"}><MessageCircle size={19} /><span>{isQ ? count + (count === 1 ? " answer" : " answers") : count}</span></button>
+          <button onClick={() => void share(post)} aria-label="Share link"><Share2 size={18} /></button>
           <button className={"save-action" + (isSaved ? " on" : "")} onClick={() => void toggleSave(post)} aria-pressed={isSaved} aria-label={isSaved ? "Remove from saved" : "Save for later"}><Bookmark size={19} fill={isSaved ? "currentColor" : "none"} /><span>{isSaved ? "Saved" : "Save"}</span></button>
         </div>
         {commentOpen === post.id && <>
@@ -221,8 +244,8 @@ export default function Feed({ mode }: { mode: "feed" | "saved" }) {
             {thread.map((c) => <div key={c.id} className="comment-item">
               <p><Link href={"/u/" + c.user_id}><b>{c.profiles?.full_name || "Student"}</b></Link> {c.body}</p>
               <button type="button" className="reply-link" onClick={() => setReplyTo({ postId: post.id, commentId: c.id, name: c.profiles?.full_name || "Student" })}>Reply</button>
-              {c.user_id === me_id && <button type="button" className="reply-link" onClick={() => void deleteComment(c.id)}>Delete</button>}
-              {comments.filter((r) => r.parent_id === c.id).map((r) => <div key={r.id} className="comment-reply"><p><Link href={"/u/" + r.user_id}><b>{r.profiles?.full_name || "Student"}</b></Link> {r.body}</p>{r.user_id === me_id && <button type="button" className="reply-link" onClick={() => void deleteComment(r.id)}>Delete</button>}</div>)}
+              {c.user_id === meId ? <button type="button" className="reply-link" onClick={() => void deleteComment(c.id)}>Delete</button> : <button type="button" className="reply-link" onClick={() => setReport({ type: "comment", id: c.id })}>Report</button>}
+              {comments.filter((r) => r.parent_id === c.id).map((r) => <div key={r.id} className="comment-reply"><p><Link href={"/u/" + r.user_id}><b>{r.profiles?.full_name || "Student"}</b></Link> {r.body}</p>{r.user_id === meId ? <button type="button" className="reply-link" onClick={() => void deleteComment(r.id)}>Delete</button> : <button type="button" className="reply-link" onClick={() => setReport({ type: "comment", id: r.id })}>Report</button>}</div>)}
             </div>)}
           </div>
           {replyTo && replyTo.postId === post.id && <p className="reply-banner">Replying to {replyTo.name} <button type="button" onClick={() => setReplyTo(null)}>Cancel</button></p>}
@@ -236,17 +259,21 @@ export default function Feed({ mode }: { mode: "feed" | "saved" }) {
   }
 
   const gate = me && !me.verified;
-  const eventList = (list: CampusEvent[]) => list.map((e) => <EventCard key={e.id} event={e} saved={savedEventIds.includes(e.id)} onToggle={() => toggleEvent(e.id)} />);
+  const eventList = (list: CampusEvent[]) => list.map((e) => { const i = ev.info(e.id); return (
+    <EventCard key={e.id} event={e} saved={ev.saved.includes(e.id)} onSave={() => void ev.toggleSave(e.id)} accountSaves={ev.accountSaves} rsvpEnabled={ev.rsvpOk} mine={i.mine} going={i.going} interested={i.interested} onRsvp={(s) => void ev.setRsvp(e.id, s)} />
+  ); });
+  const message = notice || ev.error;
 
   return (
-    <CampusShell active={saved ? "saved" : "feed"} me={me} sb={sb} unread={unread}>
+    <CampusShell active={saved ? "saved" : "feed"} campus={campus}>
       <div className="feed-heading">
         <div><p className="section-kicker">CAMPUSLY / {saved ? "YOUR LIBRARY" : "STUDENT NETWORK"}</p><h1>{saved ? "Saved" : "Campus feed"}</h1></div>
         {!saved && me?.verified && <button className="primary-button create-btn" onClick={focusComposer}><Pencil size={16} /> Create post</button>}
       </div>
       {setupError && <p role="alert" className="banner error">{setupError}</p>}
-      {notice && <p role="alert" className="banner error">{notice} <button onClick={() => setNotice("")} aria-label="Dismiss">×</button></p>}
+      {message && <p role="alert" className="banner error">{message} <button onClick={() => { setNotice(""); ev.clearError(); }} aria-label="Dismiss">×</button></p>}
       {!me && !setupError ? <div aria-busy="true"><div className="skeleton card-sk" /><div className="skeleton card-sk" /></div>
+      : me?.suspended ? <section className="verify-gate"><ShieldCheck size={28} /><h2>Your account is suspended.</h2><p>A Campusly administrator suspended this account after reviewing a report. If you think this is a mistake, contact your college’s Campusly team.</p></section>
       : gate ? <section className="verify-gate"><ShieldCheck size={28} /><h2>One quick step before you join in.</h2><p>Verify your student status to see campus posts, events and conversations. Your document stays private and is only reviewed by a Campusly administrator.</p><Link className="primary-button" href="/verify">Continue to verification</Link></section>
       : <>
         {!saved && <>
@@ -270,23 +297,25 @@ export default function Feed({ mode }: { mode: "feed" | "saved" }) {
           <div className="chip-row" role="group" aria-label="Filter the feed">{chips.map((c) => <button key={c.key} className="chip" aria-pressed={filter === c.key} onClick={() => setFilter(c.key)}>{c.label}</button>)}</div>
         </>}
 
-        {saved && <p className="saved-note">Posts you save are kept in your account. Events you save are kept on this device only.</p>}
+        {saved && <p className="saved-note">{ev.accountSaves ? "Everything you save here is kept in your account, so it follows you to any device." : "Posts you save are kept in your account. Events you save are kept on this device only."}</p>}
 
         {loadError && <div className="empty-state"><h2>Couldn’t load</h2><p>{loadError}</p><button className="primary-button" onClick={() => void load()}>Try again</button></div>}
         {loading && !loadError ? <div aria-busy="true"><div className="skeleton card-sk" /><div className="skeleton card-sk" /></div> : !loadError && <>
           {!saved && filter === "events" && (events.length ? eventList(events) : <div className="empty-state"><CalendarDays size={26} /><h2>No events listed yet</h2><p>Events your college adds will show up here. Meanwhile, ask your campus what’s on.</p><button className="primary-button" onClick={() => { setFilter("all"); setKind("question"); setTimeout(focusComposer, 50); }}>Ask what’s on</button></div>)}
           {!saved && filter === "all" && events.length > 0 && <section aria-label="Happening soon"><div className="feed-filter"><b>Happening soon</b><Link href="/explore" className="text-link">All events →</Link></div>{eventList(events.slice(0, 2))}</section>}
           {saved && <>
-            <div className="feed-filter"><b>Saved events</b><span>ON THIS DEVICE</span></div>
+            <div className="feed-filter"><b>Saved events</b><span>{ev.accountSaves ? "IN YOUR ACCOUNT" : "ON THIS DEVICE"}</span></div>
             {savedEvents.length ? eventList(savedEvents) : <p className="saved-empty">No saved events. Tap the bookmark on an event in <Link className="text-link" href="/explore">Explore</Link>.</p>}
             <div className="feed-filter"><b>Saved posts</b><span>IN YOUR ACCOUNT</span></div>
           </>}
           {filter !== "events" && (visiblePosts.length === 0
             ? <div className="empty-state"><h2>{saved ? "No saved posts yet" : filter === "question" ? "No questions yet" : "The noticeboard is clear."}</h2><p>{saved ? "Tap Save on any post to keep it here." : filter === "question" ? "Ask the first one — a course doubt, a recommendation, anything." : "Be the first to share something with your campus."}</p>{!saved && <button className="primary-button" onClick={() => { if (filter === "question") setKind("question"); focusComposer(); }}>{filter === "question" ? "Ask a question" : "Create post"}</button>}{saved && <Link className="primary-button" href="/dashboard">Browse the feed</Link>}</div>
-            : <>{!saved && <div className="feed-filter"><b>Latest from campus</b><span>NEWEST FIRST</span></div>}{visiblePosts.map((p) => PostCard({ post: p }))}</>)}
+            : <>{!saved && <div className="feed-filter"><b>Latest from campus</b><span>NEWEST FIRST</span></div>}{visiblePosts.map((p) => PostCard({ post: p }))}
+              {!saved && posts.length >= limit && <div style={{ textAlign: "center", margin: "8px 0 24px" }}><button className="load-more" onClick={() => setLimit((l) => l + PAGE)}>Load more posts</button></div>}</>)}
         </>}
       </>}
       {me?.verified && !saved && <button className="fab" onClick={focusComposer} aria-label="Create post"><Plus size={26} /></button>}
+      {report && sb && me && <ReportDialog sb={sb} me={me} type={report.type} targetId={report.id} onClose={() => setReport(null)} onDone={(m) => { setReport(null); setNotice(m); }} />}
     </CampusShell>
   );
 }
