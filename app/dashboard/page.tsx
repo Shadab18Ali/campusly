@@ -56,6 +56,6 @@ export default function Dashboard(){
    </>}
   </main>
   <aside className="noticeboard"><div className="notice-head"><p className="section-kicker">ON YOUR CAMPUS</p><h2>Coming up</h2></div><section className="notice-box"><h3>Campus events</h3><p>Events will appear here when your college adds them.</p></section><section className="notice-box"><h3>Active clubs</h3><p>Club listings are coming as campus organisers join Campusly.</p></section><div className="notice-foot">A STUDENT SPACE<br/>BUILT AROUND YOUR CAMPUS</div></aside>
-  <nav className="mobile-nav" aria-label="Main navigation"><Link href="/dashboard" onClick={()=>setSavedOnly(false)}><Home/></Link><Link href="/dashboard" onClick={()=>setSavedOnly(false)}><Compass/></Link><Link href="/dashboard?saved=1" onClick={()=>setSavedOnly(true)}><Bookmark/></Link><Link href="/profile"><Users/></Link></nav>
+  <nav className="mobile-nav" aria-label="Main navigation"><Link href="/dashboard" aria-label="Feed" onClick={()=>setSavedOnly(false)}><Home/></Link><Link href="/dashboard?saved=1" aria-label="Saved" onClick={()=>setSavedOnly(true)}><Bookmark/></Link><Link href="/friends" aria-label="Friends"><UserPlus/></Link><Link href="/notifications" aria-label="Notifications" className="mobile-bell"><Bell/>{unread>0&&<span className="nav-badge">{unread}</span>}</Link><Link href="/profile" aria-label="My profile"><Users/></Link></nav>
  </div>;
 }
