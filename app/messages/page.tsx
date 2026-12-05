@@ -8,7 +8,7 @@ import { isMissing } from "@/lib/db";
 import { stamp } from "@/lib/format";
 
 type Msg = { id: string; sender_id: string; recipient_id: string; body: string; created_at: string; read_at: string | null };
-type Person = { id: string; full_name: string; avatar_path?: string | null };
+type Person = { id: string; full_name: string; username?: string | null; avatar_path?: string | null };
 
 export default function Messages() {
   const campus = useCampus("/messages");

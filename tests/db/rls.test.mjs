@@ -616,3 +616,22 @@ test("messages: friends, listing buyers, blocks and read receipts", async () => 
   await db.query("insert into public.user_blocks(blocker_id,blocked_id) values ($1,$2)", [otherVerified, verified]);
   assert.ok(await asUser(db, verified, (c) => fails(c, "insert into public.messages(sender_id,recipient_id,body) values ($1,$2,'still there?')", [verified, otherVerified])));
 });
+
+test("usernames are unique, suggested when taken, and set at signup", async () => {
+  const db = await connect();
+  try {
+    const { rows: [a] } = await db.query("insert into auth.users(email, raw_user_meta_data) values ('un1@example.edu', $1) returning id", [JSON.stringify({ full_name: "Asha", username: "asha_k" })]);
+    const taken = await db.query("select public.username_available('ASHA_K') as ok");
+    assert.equal(taken.rows[0].ok, false);
+    assert.equal((await db.query("select public.username_available('free_name') as ok")).rows[0].ok, true);
+    assert.equal((await db.query("select public.username_available('a!') as ok")).rows[0].ok, false);
+    const sug = (await db.query("select public.suggest_usernames('asha_k') as s")).rows[0].s;
+    assert.ok(sug.length >= 1 && sug.every((s) => s.startsWith("asha_k")));
+    // a second signup asking for the same handle gets a different one, never an error
+    const { rows: [b] } = await db.query("insert into auth.users(email, raw_user_meta_data) values ('un2@example.edu', $1) returning id", [JSON.stringify({ full_name: "Asha K", username: "asha_k" })]);
+    const names = (await db.query("select id, username from public.profiles where id = any($1)", [[a.id, b.id]])).rows;
+    assert.equal(names.find((r) => r.id === a.id).username, "asha_k");
+    assert.notEqual(names.find((r) => r.id === b.id).username, "asha_k");
+    await assert.rejects(db.query("update public.profiles set username='asha_k' where id=$1", [b.id]), /duplicate|unique/i);
+  } finally { await db.end(); }
+});

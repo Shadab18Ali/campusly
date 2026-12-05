@@ -37,6 +37,7 @@ export default function Feed({ mode }: { mode: "feed" | "saved" }) {
   const [events, setEvents] = useState<CampusEvent[]>([]);
   const [savedEvents, setSavedEvents] = useState<CampusEvent[]>([]);
   const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
+  const [handles, setHandles] = useState<Record<string, string>>({});
   const [media, setMedia] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -100,6 +101,15 @@ export default function Feed({ mode }: { mode: "feed" | "saved" }) {
   }, [sb, me, saved, limit]);
 
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    if (!sb) return;
+    const ids = [...new Set([...posts.map((p) => p.user_id), ...comments.map((c) => c.user_id)])].filter((i) => !handles[i]);
+    if (!ids.length) return;
+    void sb.from("profiles").select("id,username").in("id", ids).then((r: { data: { id: string; username: string | null }[] | null; error: unknown }) => {
+      if (r.error || !r.data) return;
+      setHandles((h) => ({ ...h, ...Object.fromEntries(r.data!.filter((x) => x.username).map((x) => [x.id, x.username!])) }));
+    });
+  }, [sb, posts, comments, handles]);
 
   useEffect(() => {
     if (!sb || !stories.length) return;
@@ -218,7 +228,7 @@ export default function Feed({ mode }: { mode: "feed" | "saved" }) {
       <article key={post.id} className={"post-card" + (isQ ? " q-card" : "")}>
         <div className="post-head">
           <Avatar name={post.profiles?.full_name || "Student"} url={av(post.profiles)} />
-          <div className="post-by"><Link href={"/u/" + post.user_id}><b>{post.profiles?.full_name || "Student"}</b></Link><small>{stamp(post.created_at)}</small></div>
+          <div className="post-by"><Link href={"/u/" + post.user_id}><b>{post.profiles?.full_name || "Student"}</b></Link><small>{handles[post.user_id] ? "@" + handles[post.user_id] + " · " : ""}{stamp(post.created_at)}</small></div>
           {kindOk && <span className={"kind-tag " + (isQ ? "q" : "")}>{isQ ? <><HelpCircle size={12} /> QUESTION</> : "MOMENT"}</span>}
           <div className="post-menu">
             <button className="icon-button" aria-label="More post options" aria-expanded={menuOpen === post.id} onClick={() => setMenuOpen(menuOpen === post.id ? null : post.id)}><MoreHorizontal /></button>

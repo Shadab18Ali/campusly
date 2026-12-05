@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { AuthShell, Field, SubmitButton, emailError, passwordError, focusFirstInvalid } from "../components/auth";
@@ -8,6 +8,7 @@ import { AuthShell, Field, SubmitButton, emailError, passwordError, focusFirstIn
 const required = (msg: string) => (v: string) => (v.trim() ? "" : msg);
 const rules: Record<string, (v: string) => string> = {
   name: required("Enter your full name."),
+  username: (x) => (/^[a-z0-9_.]{3,20}$/.test(x) ? "" : "Use 3–20 letters, numbers, dots or underscores."),
   email: emailError,
   password: passwordError,
   college: required("Enter your college or university."),
@@ -17,12 +18,29 @@ const rules: Record<string, (v: string) => string> = {
 
 export default function Signup() {
   const router = useRouter();
-  const [v, setV] = useState({ name: "", email: "", password: "", college: "", department: "", course: "", year: "2027" });
+  const [v, setV] = useState({ name: "", username: "", email: "", password: "", college: "", department: "", course: "", year: "2027" });
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
-  const change = (k: string) => (x: string) => setV((p) => ({ ...p, [k]: x }));
+  const [uname, setUname] = useState<{ state: "idle" | "checking" | "free" | "taken"; suggestions: string[] }>({ state: "idle", suggestions: [] });
+  useEffect(() => {
+    const u = v.username;
+    if (!/^[a-z0-9_.]{3,20}$/.test(u)) { setUname({ state: "idle", suggestions: [] }); return; }
+    setUname({ state: "checking", suggestions: [] });
+    const t = setTimeout(async () => {
+      try {
+        const sb = createClient();
+        const { data, error } = await sb.rpc("username_available", { p_username: u });
+        if (error) { setUname({ state: "idle", suggestions: [] }); return; }
+        if (data) { setUname({ state: "free", suggestions: [] }); return; }
+        const s = await sb.rpc("suggest_usernames", { p_base: u });
+        setUname({ state: "taken", suggestions: Array.isArray(s.data) ? s.data : [] });
+      } catch { setUname({ state: "idle", suggestions: [] }); }
+    }, 400);
+    return () => clearTimeout(t);
+  }, [v.username]);
+  const change = (k: string) => (x: string) => setV((p) => ({ ...p, [k]: k === "username" ? x.toLowerCase().replace(/[^a-z0-9_.]/g, "") : x }));
   const touch = (k: string) => () => setTouched((t) => ({ ...t, [k]: true }));
   const err = (k: string) => (touched[k] ? rules[k](v[k as keyof typeof v]) : "");
   const f = (k: string, label: string, extra: Partial<React.ComponentProps<typeof Field>> = {}) => (
@@ -35,10 +53,11 @@ export default function Signup() {
     const all = Object.fromEntries(Object.keys(rules).map((k) => [k, true]));
     setTouched(all);
     if (Object.keys(rules).some((k) => rules[k](v[k as keyof typeof v]))) { focusFirstInvalid(); return; }
+    if (uname.state === "taken") { document.getElementById("username")?.focus(); return; }
     setBusy(true);
     try {
       const sb = createClient();
-      const { data, error } = await sb.auth.signUp({ email: v.email.trim(), password: v.password, options: { emailRedirectTo: location.origin + "/verify", data: { full_name: v.name.trim(), college_name: v.college.trim(), department: v.department.trim(), course: v.course.trim(), graduation_year: Number(v.year) } } });
+      const { data, error } = await sb.auth.signUp({ email: v.email.trim(), password: v.password, options: { emailRedirectTo: location.origin + "/verify", data: { full_name: v.name.trim(), username: v.username, college_name: v.college.trim(), department: v.department.trim(), course: v.course.trim(), graduation_year: Number(v.year) } } });
       if (error) throw error;
       if (data.session) router.push("/verify"); else setSent(true);
     } catch (e) {
@@ -64,6 +83,10 @@ export default function Signup() {
         <fieldset className="fieldset">
           <legend>Your account</legend>
           {f("name", "Full name", { autoComplete: "name" })}
+          {f("username", "Username", { autoComplete: "username", hint: "Your unique @handle. Other students find you with it, so two people with the same name never get mixed up.", placeholder: "e.g. asha_k" })}
+          {uname.state === "checking" && <p className="field-hint">Checking…</p>}
+          {uname.state === "free" && <p className="field-hint" role="status">@{v.username} is available ✓</p>}
+          {uname.state === "taken" && <div role="alert" className="field-error">@{v.username} is already taken. Try one of these:<div className="rsvp-row">{uname.suggestions.map((x) => <button type="button" key={x} className="chip small" onClick={() => change("username")(x)}>@{x}</button>)}</div></div>}
           {f("email", "Email address", { type: "email", autoComplete: "email", inputMode: "email", hint: "Use an address you can open now — we’ll send a confirmation link." })}
           {f("password", "Password", { type: "password", autoComplete: "new-password", hint: "At least 8 characters." })}
         </fieldset>

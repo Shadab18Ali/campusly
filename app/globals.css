@@ -126,3 +126,4 @@
 .thread{display:flex;flex-direction:column;gap:8px;margin:16px 0;min-height:200px}.bubble{max-width:78%;align-self:flex-start;background:#fff;border:1px solid #d9dbd0;padding:9px 12px}.bubble.mine{align-self:flex-end;background:var(--ink);color:#fff;border-color:var(--ink)}.bubble p{margin:0;overflow-wrap:anywhere}.bubble small{opacity:.6;font-size:11px}
 .thread-form{position:sticky;bottom:72px}
 .listing-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px;margin-top:8px}.listing{border:1px solid var(--ink);background:#fff;display:flex;flex-direction:column}.listing img{width:100%;aspect-ratio:4/3;object-fit:cover}.listing>div{padding:12px}.listing h3{margin:6px 0 2px;font-weight:900}.listing .price{font-weight:900;font-size:18px;margin:0}.listing.sold{opacity:.6}
+.handle{font-style:normal;font-weight:600;color:#6b6e63;font-size:13px}

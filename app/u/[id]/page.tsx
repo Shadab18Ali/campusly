@@ -8,7 +8,7 @@ import Avatar, { useAvatarUrls } from "../../components/Avatar";
 import ReportDialog from "../../components/ReportDialog";
 import type { Me } from "../../components/useCampus";
 
-type P = { id: string; full_name: string; department: string | null; course: string | null; graduation_year: number | null; bio: string | null; is_verified: boolean; avatar_path?: string | null; colleges?: { name: string } | null };
+type P = { id: string; full_name: string; department: string | null; course: string | null; graduation_year: number | null; bio: string | null; is_verified: boolean; avatar_path?: string | null; username?: string | null; colleges?: { name: string } | null };
 type Post = { id: string; content: string; created_at: string };
 
 export default function PublicProfile() {
@@ -36,7 +36,8 @@ export default function PublicProfile() {
         if (!data) { const r = await sb.from("profiles").select("id,full_name,department,course,graduation_year,bio,is_verified,colleges(name)").eq("id", id).maybeSingle(); data = r.data as typeof data; }
         if (!live) return;
         if (!data) { setState("missing"); return; }
-        setProfile(data as unknown as P);
+        const un = await sb.from("profiles").select("username").eq("id", id).maybeSingle();
+        setProfile({ ...(data as unknown as P), username: un.error ? null : un.data?.username });
         setIsMe(user.id === id);
         setMeUser({ id: user.id, name: "", verified: true, suspended: false, collegeId: null, avatarPath: null, avatarUrl: null });
         const { data: rows } = await sb.from("posts").select("id,content,created_at").eq("user_id", id).order("created_at", { ascending: false }).limit(20);
@@ -60,6 +61,7 @@ export default function PublicProfile() {
                 <Avatar name={profile.full_name} url={profile.avatar_path ? avatars[profile.avatar_path] : null} size={56} />
                 <div>
                   <h1 className="text-2xl font-black">{profile.full_name}</h1>
+                  {profile.username && <p className="text-sm font-bold text-slate-500">@{profile.username}</p>}
                   <p className="mt-1 flex items-center gap-1 text-xs font-bold text-slate-500">{profile.is_verified && <><ShieldCheck size={14} /> Verified student</>}</p>
                 </div>
               </div>

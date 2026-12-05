@@ -12,7 +12,7 @@ Next.js App Router, TypeScript, Tailwind CSS, Supabase Auth, PostgreSQL with RLS
 1. Install Node.js 20.9 or newer.
 2. Run `npm install`.
 3. Copy `.env.example` to `.env.local` and set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
-4. Run migrations 0001–0019 in numerical order in the Supabase SQL Editor, after checking which have already been applied.
+4. Run migrations 0001–0020 in numerical order in the Supabase SQL Editor, after checking which have already been applied.
 5. Configure Supabase Auth Site URL and redirect allowlist for local and deployed confirmation/reset routes.
 6. Run `npm run dev`.
 7. Database tests (local Postgres only, never a production project): `DATABASE_URL=postgres://postgres:postgres@localhost:5432/campusly_test npm run test:db`. See `tests/db/README.md`.
@@ -35,3 +35,4 @@ Work on `feat/admin-verification` and use [PR #2](https://github.com/Shadab18Ali
 Privacy and Terms pages are drafts and require legal review. See the product overview for security, testing and launch requirements.
 
 - **Phase 2 features:** profile photos, search (`/search`), direct messages (`/messages`), marketplace (`/marketplace`), reports and moderation, event RSVP, club membership, account-saved events, feed pagination, post share links (`/p/[id]`), admin events/clubs and reports screens. Migrations 0016–0019 add these; each screen hides itself gracefully until its migration is applied. A GitHub Actions workflow (`keepalive.yml`) pings Supabase twice a week when the `SUPABASE_URL` and `SUPABASE_ANON_KEY` repo secrets are set.
+- **Usernames:** every student has a unique `@username` (migration 0020), chosen at signup with a live availability check and suggestions when taken. It shows on profiles, posts and search.

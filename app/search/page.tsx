@@ -8,7 +8,7 @@ import { useCampus } from "../components/useCampus";
 import { likeTerm, rupees } from "@/lib/db";
 import { stamp } from "@/lib/format";
 
-type Person = { id: string; full_name: string; course: string | null; department: string | null; avatar_path?: string | null };
+type Person = { id: string; full_name: string; username?: string | null; course: string | null; department: string | null; avatar_path?: string | null };
 type R = { people: Person[]; posts: { id: string; content: string; created_at: string }[]; events: { id: string; title: string; starts_at: string }[]; clubs: { id: string; name: string }[]; listings: { id: string; title: string; price_inr: number | null }[] };
 
 export default function SearchPage() {
@@ -25,7 +25,8 @@ export default function SearchPage() {
     setBusy(true);
     const t = setTimeout(async () => {
       const l = likeTerm(term);
-      let people = await sb.from("profiles").select("id,full_name,course,department,avatar_path").ilike("full_name", l).limit(10);
+      let people = await sb.from("profiles").select("id,full_name,username,course,department,avatar_path").or(`full_name.ilike.${l},username.ilike.${l}`).limit(10);
+      if (people.error) people = await sb.from("profiles").select("id,full_name,course,department,avatar_path").ilike("full_name", l).limit(10) as typeof people;
       if (people.error) people = await sb.from("profiles").select("id,full_name,course,department").ilike("full_name", l).limit(10) as typeof people;
       const [posts, events, clubs, listings] = await Promise.all([
         sb.from("posts").select("id,content,created_at").ilike("content", l).order("created_at", { ascending: false }).limit(10),
@@ -49,7 +50,7 @@ export default function SearchPage() {
       {q.trim().length > 0 && q.trim().length < 2 && <p className="saved-note">Type at least 2 characters.</p>}
       {empty && !busy && <div className="empty-state"><h2>No results</h2><p>Try a different word. You only see people and posts from your own college.</p></div>}
       {res && !empty && <div className="search-results">
-        {res.people.length > 0 && <section><div className="feed-filter"><b>People</b></div>{res.people.map((p) => <Link key={p.id} href={"/u/" + p.id} className="result-row"><Avatar name={p.full_name} url={p.avatar_path ? avatars[p.avatar_path] : null} /><span><b>{p.full_name}</b><small>{[p.course, p.department].filter(Boolean).join(" · ")}</small></span></Link>)}</section>}
+        {res.people.length > 0 && <section><div className="feed-filter"><b>People</b></div>{res.people.map((p) => <Link key={p.id} href={"/u/" + p.id} className="result-row"><Avatar name={p.full_name} url={p.avatar_path ? avatars[p.avatar_path] : null} /><span><b>{p.full_name}{p.username && <em className="handle"> @{p.username}</em>}</b><small>{[p.course, p.department].filter(Boolean).join(" · ")}</small></span></Link>)}</section>}
         {res.posts.length > 0 && <section><div className="feed-filter"><b>Posts</b></div>{res.posts.map((p) => <Link key={p.id} href={"/p/" + p.id} className="result-row"><span><b>{p.content.slice(0, 120) || "Photo post"}</b><small>{stamp(p.created_at)}</small></span></Link>)}</section>}
         {res.events.length > 0 && <section><div className="feed-filter"><b>Events</b></div>{res.events.map((e) => <Link key={e.id} href="/explore" className="result-row"><span><b>{e.title}</b><small>{stamp(e.starts_at)}</small></span></Link>)}</section>}
         {res.clubs.length > 0 && <section><div className="feed-filter"><b>Clubs</b></div>{res.clubs.map((c) => <Link key={c.id} href="/explore" className="result-row"><span><b>{c.name}</b></span></Link>)}</section>}

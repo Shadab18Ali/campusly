@@ -19,5 +19,6 @@ select m, applied from (values
  ('0016 events, RSVP, clubs, avatars', to_regclass('public.event_rsvps') is not null and to_regclass('public.saved_events') is not null and to_regclass('public.club_members') is not null),
  ('0017 reports and moderation', to_regclass('public.reports') is not null and exists(select 1 from information_schema.columns where table_name='posts' and column_name='hidden_at')),
  ('0018 marketplace', to_regclass('public.listings') is not null),
- ('0019 direct messages', to_regclass('public.messages') is not null)
+ ('0019 direct messages', to_regclass('public.messages') is not null),
+ ('0020 unique usernames', exists(select 1 from information_schema.columns where table_name='profiles' and column_name='username') and exists(select 1 from pg_proc where proname='username_available'))
 ) as t(m, applied) order by m;
