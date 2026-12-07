@@ -20,10 +20,10 @@ export default function Home() {
     <>
       <a href="#main" className="skip-link">Skip to content</a>
       <header className="container flex h-20 items-center justify-between">
-        <Link href="/" className="campus-wordmark">campusly<span>.</span></Link>
-        <nav aria-label="Account" className="flex items-center gap-4 text-sm font-bold">
+        <Link href="/" className="campus-wordmark !text-[24px] sm:!text-[28px]">campusly<span>.</span></Link>
+        <nav aria-label="Account" className="flex items-center gap-3 text-sm font-bold sm:gap-4">
           <Link href="/login" className="whitespace-nowrap px-2 py-2">Log in</Link>
-          <Link href="/signup" className="primary-button whitespace-nowrap !px-4">Join campus <ArrowRight size={16} aria-hidden="true" /></Link>
+          <Link href="/signup" className="primary-button whitespace-nowrap !px-3 text-[13px] sm:!px-4 sm:text-sm">Join campus <ArrowRight size={16} aria-hidden="true" className="hidden min-[380px]:block" /></Link>
         </nav>
       </header>
 
@@ -114,9 +114,14 @@ export default function Home() {
         </section>
       </main>
 
-      <footer className="container flex flex-wrap justify-between gap-4 py-8 text-xs text-[var(--muted)]">
-        <span>© {new Date().getFullYear()} Campusly</span>
-        <nav aria-label="Footer" className="flex gap-5"><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link><Link href="/login">Log in</Link></nav>
+      <footer className="container border-t border-[var(--line)] py-10 text-sm text-[var(--muted)]">
+        <div className="grid gap-8 sm:grid-cols-4">
+          <div className="sm:col-span-1"><b className="text-[var(--ink)]">Campusly</b><p className="mt-2 text-xs leading-5">A verified community for college students.</p></div>
+          <nav aria-label="Product"><b className="text-[var(--ink)]">Product</b><ul className="mt-2 space-y-2"><li><Link href="/signup">Join campus</Link></li><li><Link href="/login">Log in</Link></li></ul></nav>
+          <nav aria-label="Support"><b className="text-[var(--ink)]">Support</b><ul className="mt-2 space-y-2"><li><Link href="/help">Help &amp; FAQ</Link></li><li><Link href="/help#guidelines">Community guidelines</Link></li><li><Link href="/help#verification">How verification works</Link></li></ul></nav>
+          <nav aria-label="Legal"><b className="text-[var(--ink)]">Legal</b><ul className="mt-2 space-y-2"><li><Link href="/privacy">Privacy</Link></li><li><Link href="/terms">Terms</Link></li></ul></nav>
+        </div>
+        <p className="mt-8 text-xs">© {new Date().getFullYear()} Campusly</p>
       </footer>
     </>
   );
