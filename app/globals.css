@@ -144,3 +144,6 @@
 .install-bar{position:fixed;left:12px;right:12px;bottom:76px;z-index:40;display:flex;align-items:center;gap:12px;background:var(--ink);color:#fff;padding:12px 14px;max-width:520px;margin:auto}.install-bar p{margin:0;font-size:13px;line-height:1.35;flex:1}.install-bar .icon-button{color:#fff}.install-bar .primary-button{padding:9px 16px}
 @media(min-width:821px){.install-bar{left:auto;right:20px;bottom:20px}}
 @media(display-mode:standalone){body{overscroll-behavior-y:contain}}
+.install-link{width:100%;font:inherit;cursor:pointer;color:var(--blue)!important;font-weight:800}
+.footer-install{display:inline-flex;align-items:center;gap:6px;background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer;font-weight:700}
+.steps-list{margin:14px 0 0;padding-left:20px;line-height:1.8;font-size:14px}

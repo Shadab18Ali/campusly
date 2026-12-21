@@ -1,4 +1,5 @@
 "use client";
+import InstallButton from "./InstallButton";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -64,6 +65,7 @@ export default function CampusShell({ active, campus, children }: { active: Acti
             </Link>
           ))}
           <Link href="/verify" className="rail-link"><ShieldCheck size={19} />Verification</Link>
+          <InstallButton className="rail-link install-link" />
           {isAdmin && <Link href="/admin/verifications" className="rail-link"><Settings2 size={19} />Admin</Link>}
         </nav>
         <div className="rail-bottom">

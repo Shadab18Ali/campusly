@@ -1,3 +1,4 @@
+import InstallButton from "./components/InstallButton";
 import Link from "next/link";
 import { ArrowRight, Bookmark, CalendarDays, HelpCircle, Heart, MapPin, MessageCircle, ShieldCheck } from "lucide-react";
 import FestArt from "./components/FestArt";
@@ -117,7 +118,7 @@ export default function Home() {
       <footer className="container border-t border-[var(--line)] py-10 text-sm text-[var(--muted)]">
         <div className="grid gap-8 sm:grid-cols-4">
           <div className="sm:col-span-1"><b className="text-[var(--ink)]">Campusly</b><p className="mt-2 text-xs leading-5">A verified community for college students.</p></div>
-          <nav aria-label="Product"><b className="text-[var(--ink)]">Product</b><ul className="mt-2 space-y-2"><li><Link href="/signup">Join campus</Link></li><li><Link href="/login">Log in</Link></li></ul></nav>
+          <nav aria-label="Product"><b className="text-[var(--ink)]">Product</b><ul className="mt-2 space-y-2"><li><Link href="/signup">Join campus</Link></li><li><Link href="/login">Log in</Link></li><li><InstallButton className="footer-install" label="Install app" /></li></ul></nav>
           <nav aria-label="Support"><b className="text-[var(--ink)]">Support</b><ul className="mt-2 space-y-2"><li><Link href="/help">Help &amp; FAQ</Link></li><li><Link href="/help#guidelines">Community guidelines</Link></li><li><Link href="/help#verification">How verification works</Link></li></ul></nav>
           <nav aria-label="Legal"><b className="text-[var(--ink)]">Legal</b><ul className="mt-2 space-y-2"><li><Link href="/privacy">Privacy</Link></li><li><Link href="/terms">Terms</Link></li></ul></nav>
         </div>
