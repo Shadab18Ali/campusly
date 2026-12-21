@@ -141,3 +141,6 @@
 @media(max-width:820px){.save-btn{min-width:44px;min-height:44px}.post-actions button{min-width:44px;justify-content:center}
   main>a[href="/dashboard"],main a.text-violet-600,main .text-link,.auth-back{display:inline-flex;align-items:center;min-height:44px}
   a.inline-flex.items-center.gap-2{min-height:44px}}
+.install-bar{position:fixed;left:12px;right:12px;bottom:76px;z-index:40;display:flex;align-items:center;gap:12px;background:var(--ink);color:#fff;padding:12px 14px;max-width:520px;margin:auto}.install-bar p{margin:0;font-size:13px;line-height:1.35;flex:1}.install-bar .icon-button{color:#fff}.install-bar .primary-button{padding:9px 16px}
+@media(min-width:821px){.install-bar{left:auto;right:20px;bottom:20px}}
+@media(display-mode:standalone){body{overscroll-behavior-y:contain}}
